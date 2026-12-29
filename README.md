@@ -23,6 +23,10 @@ recognition and live subtitles, powered by
   TXT file.
 - Fully offline at runtime: the decompressed models are loaded from the plugin
   data directory.
+- Native Windows EXE installer (`PersianLiveCaption-Setup.exe`) with the plugin
+  and models bundled; no PowerShell is required to install. It also places
+  `UNINSTALL_PersianLiveCaption.exe` in the OBS folder and registers an entry in
+  Windows Settings > Apps.
 
 ## Requirements
 
@@ -43,7 +47,8 @@ recognition and live subtitles, powered by
 - `transcript/` — partial/committed transcript state and token joining
 - `output/` — UTF-8 TXT file writer
 - `tests/` — unit and TinyASR streaming tests
-- `scripts/` — model decompression, OBS import library generation, installer
+- `installer/` — native Win32 installer and uninstaller for the EXE setup
+- `scripts/` — model decompression, OBS import library, PowerShell installer
 - `third_party/tinyasr/` — TinyASR git submodule (GPL-3.0-or-later)
 
 ## Build
@@ -78,6 +83,7 @@ CMake cache options:
 - `OBS_DLL` — path to installed `obs.dll` (default
   `C:/Program Files/obs-studio/bin/64bit/obs.dll`)
 - `PLC_BUILD_OBS_PLUGIN=OFF` — build only the core library and tests
+- `PLC_BUILD_INSTALLER=OFF` — skip the EXE installer/uninstaller targets
 
 The build:
 
@@ -90,10 +96,14 @@ The build:
 
 ```text
 build/dist/
+  PersianLiveCaption-Setup.exe
   obs-plugins/64bit/PersianLiveCaption.dll
   data/obs-plugins/PersianLiveCaption/models/en-fa.tzf
   data/obs-plugins/PersianLiveCaption/models/silero_vad.onnx
 ```
+
+`PersianLiveCaption-Setup.exe` is a single-file native installer that embeds
+the plugin DLL, both models, and the uninstaller executable.
 
 ## Tests
 
@@ -111,7 +121,42 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Install into OBS
 
-Copy the staged plugin into an OBS Studio installation (close OBS first):
+Close OBS Studio completely, then double-click
+`build\dist\PersianLiveCaption-Setup.exe`. No PowerShell is needed.
+
+- The installer detects OBS Studio automatically (from the Windows registry or
+  `Program Files`); use **Browse...** to choose another folder (for example a
+  portable OBS folder that contains `bin\64bit\obs64.exe`).
+- If OBS is installed under a protected folder such as `Program Files`, Windows
+  asks for Administrator permission via UAC.
+- The installer copies `PersianLiveCaption.dll`, `en-fa.tzf`, and
+  `silero_vad.onnx`, places `UNINSTALL_PersianLiveCaption.exe` in the OBS
+  folder, and registers **Persian Live Caption for OBS** in Windows Settings >
+  Apps (Apps & Features).
+- The installer refuses to run while OBS is open.
+
+Silent install from a command prompt (for scripts or deployment):
+
+```bat
+PersianLiveCaption-Setup.exe --silent --install --obs "C:\Program Files\obs-studio"
+```
+
+### Uninstall
+
+Run `UNINSTALL_PersianLiveCaption.exe` from the OBS folder, or choose
+**Uninstall** for **Persian Live Caption for OBS** in Windows Settings > Apps.
+It removes the plugin DLL, both models, empty plugin folders, the Windows
+uninstall entry, and itself. It refuses to run while OBS is open and asks for
+Administrator permission if needed. For a silent uninstall:
+
+```bat
+UNINSTALL_PersianLiveCaption.exe --silent
+```
+
+### PowerShell installer (development)
+
+The staged plugin can still be copied with the development script (close OBS
+first):
 
 ```powershell
 # Run as Administrator if OBS is installed under Program Files
@@ -124,7 +169,9 @@ For a writable/portable OBS folder:
 powershell -ExecutionPolicy Bypass -File scripts\install_plugin.ps1 -ObsRoot "D:\OBS-Portable"
 ```
 
-Restart OBS after installing.
+Restart OBS after installing. The installer and uninstaller EXEs are currently
+not code-signed, so Windows SmartScreen may show a warning the first time they
+are run.
 
 ## Usage in OBS
 

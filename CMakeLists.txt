@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(PersianLiveCaption LANGUAGES CXX)
+project(PersianLiveCaption VERSION 0.1.1 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -194,4 +194,85 @@ if(PLC_BUILD_OBS_PLUGIN)
         message(WARNING "OBS plugin skipped: missing ${OBS_INCLUDE_DIR}/obs.h or ${OBS_DLL}. "
                         "Set OBS_SOURCE_DIR and OBS_DLL, or -DPLC_BUILD_OBS_PLUGIN=OFF.")
     endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# EXE installer and uninstaller (native Win32; no PowerShell at install time)
+# ---------------------------------------------------------------------------
+option(PLC_BUILD_INSTALLER "Build the PersianLiveCaption-Setup.exe installer" ON)
+if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
+    set(PLC_INSTALLER_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated/installer")
+    file(MAKE_DIRECTORY "${PLC_INSTALLER_GENERATED_DIR}")
+
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer/version.h.in"
+        "${PLC_INSTALLER_GENERATED_DIR}/version.h"
+        @ONLY
+    )
+
+    set(PLC_RESOURCE_IDS "${CMAKE_CURRENT_SOURCE_DIR}/installer/resource_ids.h")
+    set(PLC_UNINSTALLER_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/installer/uninstaller.manifest")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer/uninstaller_resources.rc.in"
+        "${PLC_INSTALLER_GENERATED_DIR}/uninstaller_resources.rc"
+        @ONLY
+    )
+
+    add_executable(plc_uninstaller WIN32
+        installer/uninstaller.cpp
+        "${PLC_INSTALLER_GENERATED_DIR}/uninstaller_resources.rc"
+    )
+    set_target_properties(plc_uninstaller PROPERTIES
+        OUTPUT_NAME "UNINSTALL_PersianLiveCaption"
+    )
+    target_include_directories(plc_uninstaller PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer"
+        "${PLC_INSTALLER_GENERATED_DIR}"
+    )
+    target_link_libraries(plc_uninstaller PRIVATE advapi32 shell32)
+    if(MSVC)
+        target_link_options(plc_uninstaller PRIVATE /MANIFEST:NO)
+    endif()
+
+    set(PLC_INSTALLER_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/installer/installer.manifest")
+    set(PLC_PAYLOAD_DLL "$<TARGET_FILE:PersianLiveCaption>")
+    set(PLC_PAYLOAD_ASR "${PLC_MODEL_DIR}/en-fa.tzf")
+    set(PLC_PAYLOAD_VAD "${PLC_MODEL_DIR}/silero_vad.onnx")
+    set(PLC_PAYLOAD_UNINSTALL "$<TARGET_FILE:plc_uninstaller>")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer/installer_resources.rc.in"
+        "${PLC_INSTALLER_GENERATED_DIR}/installer_resources.configured.rc"
+        @ONLY
+    )
+    file(GENERATE
+        OUTPUT "${PLC_INSTALLER_GENERATED_DIR}/installer_resources_$<CONFIG>.rc"
+        INPUT "${PLC_INSTALLER_GENERATED_DIR}/installer_resources.configured.rc"
+    )
+
+    add_executable(PersianLiveCaption-Setup WIN32
+        installer/installer.cpp
+    )
+    target_sources(PersianLiveCaption-Setup PRIVATE
+        "${PLC_INSTALLER_GENERATED_DIR}/installer_resources_$<CONFIG>.rc"
+    )
+    set_target_properties(PersianLiveCaption-Setup PROPERTIES
+        OUTPUT_NAME "PersianLiveCaption-Setup"
+    )
+    target_include_directories(PersianLiveCaption-Setup PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer"
+        "${PLC_INSTALLER_GENERATED_DIR}"
+    )
+    target_link_libraries(PersianLiveCaption-Setup PRIVATE advapi32 shell32 ole32)
+    add_dependencies(PersianLiveCaption-Setup PersianLiveCaption plc_uninstaller plc_models)
+    if(MSVC)
+        target_link_options(PersianLiveCaption-Setup PRIVATE /MANIFEST:NO)
+    endif()
+
+    add_custom_command(TARGET PersianLiveCaption-Setup POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "$<TARGET_FILE:PersianLiveCaption-Setup>"
+                "${CMAKE_BINARY_DIR}/dist/PersianLiveCaption-Setup.exe"
+        COMMENT "Staging EXE installer into build/dist"
+        VERBATIM
+    )
 endif()

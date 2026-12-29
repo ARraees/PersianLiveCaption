@@ -209,7 +209,7 @@ void test_transcript_max_words() {
     // Unlimited keeps the full text while the limited view is paged.
     CHECK_EQ(transcript.displayTextLimited(0),
              "w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22");
-    CHECK_EQ(transcript.displayTextLimited(1), "w21");
+    CHECK_EQ(transcript.displayTextLimited(1), "w22");
     CHECK_EQ(transcript.displayTextLimited(2), "w21 w22");
 
     // A page made of committed and partial words is capped at max_words.
@@ -224,7 +224,69 @@ void test_transcript_max_words() {
     CHECK_EQ(mixed.displayTextLimited(10), "a1 a2 a3 a4 a5 a6 a7 a8 a9");
     mixed_partial.partial_words = words({"a8", "a9", "a10", "a11"});
     mixed.apply(mixed_partial);
-    CHECK_EQ(mixed.displayTextLimited(10), "a1 a2 a3 a4 a5 a6 a7 a8 a9 a10");
+    CHECK_EQ(mixed.displayTextLimited(10), "a11");
+
+    // Regression: while speech is still partial (no commit yet), reaching the
+    // page limit must advance the page immediately instead of staying locked on
+    // the first page and jumping over intermediate words when a commit arrives.
+    plc::Transcript streaming;
+    plc::RecognitionUpdate streaming_commit;
+    streaming_commit.committed_words = words({"s1", "s2", "s3", "s4"});
+    streaming.apply(streaming_commit);
+    plc::RecognitionUpdate streaming_partial;
+    streaming_partial.partial_changed = true;
+    streaming_partial.partial_words = words({"s5"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s1 s2 s3 s4 s5");
+
+    streaming_partial.partial_words = words({"s5", "s6"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s6");
+
+    streaming_partial.partial_words = words({"s5", "s6", "s7"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s6 s7");
+
+    streaming_partial.partial_words = words({"s5", "s6", "s7", "s8", "s9", "s10"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s6 s7 s8 s9 s10");
+
+    streaming_partial.partial_words = words({"s5", "s6", "s7", "s8", "s9", "s10", "s11"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s11");
+
+    // Committing those words keeps the current page and continues on the next one.
+    plc::RecognitionUpdate streaming_commit2;
+    streaming_commit2.committed_words = words({"s5", "s6", "s7", "s8", "s9", "s10", "s11"});
+    streaming_commit2.partial_changed = true;
+    streaming_commit2.partial_words = {};
+    streaming.apply(streaming_commit2);
+    CHECK_EQ(streaming.displayTextLimited(5), "s11");
+
+    streaming_partial.partial_words = words({"s12", "s13"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s11 s12 s13");
+
+    streaming_partial.partial_words = words({"s12", "s13", "s14", "s15"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s11 s12 s13 s14 s15");
+
+    streaming_partial.partial_words = words({"s12", "s13", "s14", "s15", "s16"});
+    streaming.apply(streaming_partial);
+    CHECK_EQ(streaming.displayTextLimited(5), "s16");
+    CHECK_EQ(streaming.displayTextLimited(0),
+             "s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16");
+
+    // Mixed page: committed words at the start of a page plus partial words.
+    plc::Transcript mixed_page;
+    plc::RecognitionUpdate mixed_page_commit;
+    mixed_page_commit.committed_words = words({"m1", "m2", "m3", "m4", "m5", "m6", "m7"});
+    mixed_page.apply(mixed_page_commit);
+    plc::RecognitionUpdate mixed_page_partial;
+    mixed_page_partial.partial_changed = true;
+    mixed_page_partial.partial_words = words({"m8", "m9"});
+    mixed_page.apply(mixed_page_partial);
+    CHECK_EQ(mixed_page.displayTextLimited(5), "m6 m7 m8 m9");
 
     // Punctuation tokens do not consume the max-words budget or start a new page.
     plc::Transcript punct_page;

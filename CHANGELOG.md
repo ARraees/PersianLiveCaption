@@ -2,6 +2,23 @@
 
 All notable changes to PersianLiveCaption are documented in this file.
 
+## [0.1.1] - 2026-12-29
+
+### Added
+
+- Native Windows EXE installer (`PersianLiveCaption-Setup.exe`) with the plugin
+  and offline models embedded. It needs no PowerShell, detects OBS Studio (or
+  accepts `--obs <folder>`), requests elevation only when needed, installs
+  `UNINSTALL_PersianLiveCaption.exe` into the OBS folder, and registers an entry
+  in Windows Settings > Apps. The uninstaller removes the plugin files, models,
+  empty plugin directories, registry entry, and itself.
+
+### Fixed
+
+- Subtitle max-words paging now advances as soon as the next word arrives during
+  continuous speech, instead of staying on the first page while a long partial
+  result grows and then jumping to the last page and skipping words in between.
+
 ## [0.1.0] - 2026-12-29
 
 Initial release.
