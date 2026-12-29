@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(PersianLiveCaption VERSION 0.1.1 LANGUAGES CXX RC)
+project(PersianLiveCaption VERSION 0.1.2 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -117,6 +117,23 @@ set(OBS_DLL "C:/Program Files/obs-studio/bin/64bit/obs.dll" CACHE FILEPATH
 if(PLC_BUILD_OBS_PLUGIN)
     set(OBS_INCLUDE_DIR "${OBS_SOURCE_DIR}/libobs")
     if(EXISTS "${OBS_INCLUDE_DIR}/obs.h" AND EXISTS "${OBS_DLL}")
+        # OBS refuses plugins compiled against a newer libobs minor version, so
+        # build against the oldest supported headers (32.1.x) to stay loadable
+        # on both 32.1.x and newer releases.
+        file(READ "${OBS_INCLUDE_DIR}/obs-config.h" _obs_config_header)
+        if(_obs_config_header MATCHES "LIBOBS_API_MAJOR_VER[ \t]+([0-9]+)")
+            set(_obs_api_major "${CMAKE_MATCH_1}")
+        endif()
+        if(_obs_config_header MATCHES "LIBOBS_API_MINOR_VER[ \t]+([0-9]+)")
+            set(_obs_api_minor "${CMAKE_MATCH_1}")
+        endif()
+        if(DEFINED _obs_api_major AND DEFINED _obs_api_minor AND
+           (NOT _obs_api_major EQUAL 32 OR NOT _obs_api_minor EQUAL 1))
+            message(WARNING "OBS headers are ${_obs_api_major}.${_obs_api_minor}; "
+                            "build against OBS 32.1.2 headers so the plugin loads "
+                            "on OBS 32.1.x as well as newer releases.")
+        endif()
+
         # obs-config.h includes a generated obsconfig.h; provide a minimal one.
         set(OBS_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated/obs-sdk")
         file(MAKE_DIRECTORY "${OBS_GENERATED_DIR}")

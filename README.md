@@ -31,7 +31,7 @@ recognition and live subtitles, powered by
 ## Requirements
 
 - Windows 11 x64
-- OBS Studio x64 (tested with OBS 32.2.2)
+- OBS Studio x64 (minimum 32.1.2; tested with OBS 32.1.2 and 32.2.2)
 - Visual Studio MSVC C++20 toolchain
 - Rust stable (MSVC target) and Cargo
 - CMake 3.20+
@@ -66,8 +66,12 @@ This repository keeps a sparse OBS checkout under the ignored `build/` folder:
 git clone --filter=blob:none --no-checkout https://github.com/obsproject/obs-studio build/obs-studio-src
 git -C build/obs-studio-src sparse-checkout init --cone
 git -C build/obs-studio-src sparse-checkout set libobs plugins/obs-text
-git -C build/obs-studio-src checkout 32.2.2
+git -C build/obs-studio-src checkout 32.1.2
 ```
+
+Build against the oldest supported libobs headers (32.1.2). OBS rejects only
+plugins compiled against a newer libobs minor version, so a plugin built with
+32.1.2 headers still loads on newer OBS releases such as 32.2.x.
 
 Configure and build:
 

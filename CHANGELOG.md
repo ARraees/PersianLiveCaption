@@ -2,6 +2,15 @@
 
 All notable changes to PersianLiveCaption are documented in this file.
 
+## [0.1.2] - 2026-12-29
+
+### Fixed
+
+- Build the plugin against the OBS Studio 32.1.2 libobs API instead of 32.2.2.
+  OBS 32.1.x rejects plugins compiled with a newer libobs minor version, so the
+  v0.1.1 plugin failed to load there. The plugin now loads on OBS 32.1.2 and
+  32.2.x.
+
 ## [0.1.1] - 2026-12-29
 
 ### Added
