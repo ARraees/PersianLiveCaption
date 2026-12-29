@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to PersianLiveCaption are documented in this file.
+
+## [0.1.0] - 2026-12-29
+
+Initial release.
+
+### Added
+
+- Native Windows x64 OBS Studio source plugin (`Persian Live Caption`) with a
+  Properties panel for selecting the audio source, subtitle **Text (GDI+)**
+  source, output TXT path, and max-words subtitle page limit.
+- Offline streaming Persian speech recognition using TinyASR (`fa` / `en-fa`
+  model) with Silero VAD.
+- Dedicated speech worker thread with a lock-free bounded audio queue, mono
+  downmix, and streaming resampling to 16 kHz. No inference or file I/O runs in
+  the OBS audio callback.
+- Live subtitle updates to an existing OBS **Text (GDI+)** source using
+  partial and committed results, with proper Persian RTL/ZWNJ rendering.
+- Configurable max-words paging for the subtitle source: reaching the limit
+  clears the source and starts a new page on the next word. The TXT file is not
+  paged and keeps the full committed text.
+- Punctuation filtering so marks such as `.` `?` `!` `،` `؟` `؛` never appear in
+  subtitles or the TXT output, while Persian/English letters, digits, and ZWNJ
+  are preserved.
+- UTF-8 (no BOM) TXT output containing committed text only, using Unicode-safe
+  Windows file paths.
+- CMake build and packaging scripts, model decompression, installer script, and
+  offline runtime loading of models from the plugin data directory.
+- Unit tests for transcript management, punctuation removal, max-words paging,
+  TXT output, audio ring buffer, streaming resampler, and a TinyASR streaming
+  smoke test.
+
+### Fixed
+
+- Prevented an OBS crash when clicking **Stop Recognition**: properties are no
+  longer reloaded synchronously while the button's Qt slot is still executing.
+- Added audio-source capability validation and restricted subtitle targets to
+  **Text (GDI+)** sources.
+
+### Notes
+
+- The subtitle target is restricted to OBS **Text (GDI+)** sources.
+- Mixed Persian/English paragraph base direction is still left to OBS Text
+  (GDI+) bidi behavior.
+- Licensed under GPL-3.0-or-later, including the TinyASR submodule and models.
