@@ -433,6 +433,11 @@ bool startSession(PlcSource* self, std::string& error) {
         error = "The Persian Live Caption source cannot capture itself";
         return false;
     }
+    if ((obs_source_get_output_flags(audio_source) & OBS_SOURCE_AUDIO) == 0) {
+        obs_source_release(audio_source);
+        error = "Selected source does not provide audio: " + audio_name;
+        return false;
+    }
 
     obs_source_t* text_source = obs_get_source_by_name(text_name.c_str());
     if (!text_source) {
@@ -597,9 +602,7 @@ bool enumSourcesProc(void* param, obs_source_t* source) {
         if ((flags & OBS_SOURCE_AUDIO) == 0) return true;
     } else {
         if (!uid) return true;
-        const bool is_text = std::strcmp(uid, "text_gdiplus") == 0 ||
-                             std::strcmp(uid, "text_ft2_source") == 0 ||
-                             std::strcmp(uid, "text_ft2_source_v2") == 0;
+        const bool is_text = std::strcmp(uid, "text_gdiplus") == 0;
         if (!is_text) return true;
     }
 
