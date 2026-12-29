@@ -32,6 +32,10 @@ namespace {
 constexpr const char* kAudioSourceKey = "audio_source";
 constexpr const char* kTextSourceKey = "text_source";
 constexpr const char* kTxtPathKey = "txt_path";
+constexpr const char* kMaxWordsKey = "max_words";
+
+constexpr long long kDefaultMaxWords = 10;
+constexpr long long kMaxWordsLimit = 500;  // upper bound for the UI spin box
 
 constexpr const char* kAsrModelRelative = "models/en-fa.tzf";
 constexpr const char* kVadModelRelative = "models/silero_vad.onnx";
@@ -108,6 +112,7 @@ struct Session {
     std::string asr_model_path;
     std::string vad_model_path;
     std::string txt_path;
+    std::size_t max_display_words = static_cast<std::size_t>(kDefaultMaxWords);
 
     AudioRingBuffer ring;
 
@@ -151,9 +156,35 @@ void setStatusLocal(PlcSource* self, const std::string& status, bool is_error) {
 
 void setStatusFromWorker(PlcSource* self, const std::string& status, bool is_error) {
     setStatusLocal(self, status, is_error);
-    obs_source_t* ref = obs_source_get_ref(self->source);
-    if (!ref) return;
-    postUiTaskOwned(ref, [ref]() { obs_source_update_properties(ref); });
+    // Called from the worker thread: obs_queue_task() posts this to the UI
+    // event loop, where reloading the properties is safe.
+    postUiTask(self->source, [source = self->source]() {
+        obs_source_update_properties(source);
+    });
+}
+
+// Updates the already-created properties in place. Called from a property
+// button callback on the UI thread: the callback returns true, and OBS then
+// queues RefreshProperties itself after the callback returns. Calling
+// obs_source_update_properties() (or obs_queue_task(OBS_TASK_UI), which runs
+// inline on the UI thread) here would reload and delete the properties widgets
+// while the clicked button's Qt slot is still on the stack.
+void applyStatusToProperties(obs_properties_t* props, PlcSource* self) {
+    if (!props) return;
+    const bool running = self && self->session != nullptr;
+    if (obs_property_t* start_button = obs_properties_get(props, "start")) {
+        obs_property_set_enabled(start_button, !running);
+    }
+    if (obs_property_t* stop_button = obs_properties_get(props, "stop")) {
+        obs_property_set_enabled(stop_button, running);
+    }
+    if (obs_property_t* status_property = obs_properties_get(props, "status")) {
+        bool is_error = false;
+        const std::string status = statusText(self, is_error);
+        obs_property_set_description(status_property, status.c_str());
+        obs_property_text_set_info_type(
+            status_property, is_error ? OBS_TEXT_INFO_ERROR : OBS_TEXT_INFO_NORMAL);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -205,8 +236,8 @@ void audioCaptureCallback(void* param, obs_source_t* /*source*/, const struct au
 // Worker thread
 // ---------------------------------------------------------------------------
 
-void stopSession(PlcSource* self, const std::string& status_after, bool is_error,
-                 bool refresh_properties);
+void stopSession(PlcSource* self, const std::string& status_after, bool is_error);
+long long readMaxWords(obs_data_t* settings);
 
 void reportWorkerError(PlcSource* owner, Session* session, const std::string& message) {
     if (!owner || !session) return;
@@ -217,8 +248,11 @@ void reportWorkerError(PlcSource* owner, Session* session, const std::string& me
     const std::string msg = message;
     postUiTask(owner->source, [owner, session_id, msg]() {
         if (owner->session && owner->session->id == session_id) {
-            stopSession(owner, "Error: " + msg, true, true);
+            stopSession(owner, "Error: " + msg, true);
         }
+        // This task runs outside of any property widget callback, so a
+        // properties refresh is safe here.
+        if (owner->source) obs_source_update_properties(owner->source);
     });
 }
 
@@ -260,7 +294,8 @@ void runWorker(Session* session, PlcSource* owner) {
                 if (!ok) return false;
             }
             if (delta.committed_changed || delta.partial_changed) {
-                requestTextUpdate(session->text_source, transcript.displayText());
+                requestTextUpdate(session->text_source,
+                                  transcript.displayTextLimited(session->max_display_words));
             }
             return true;
         };
@@ -371,8 +406,7 @@ uint32_t speakerChannels(enum speaker_layout layout) {
     return channels > 0 ? channels : 2u;
 }
 
-void stopSession(PlcSource* self, const std::string& status_after, bool is_error,
-                 bool refresh_properties) {
+void stopSession(PlcSource* self, const std::string& status_after, bool is_error) {
     std::unique_ptr<Session> session = std::move(self->session);
     if (session) {
         if (session->audio_source) {
@@ -385,9 +419,11 @@ void stopSession(PlcSource* self, const std::string& status_after, bool is_error
         session.reset();
     }
     setStatusLocal(self, status_after, is_error);
-    if (refresh_properties && self->source) {
-        obs_source_update_properties(self->source);
-    }
+    // Do not call obs_source_update_properties() synchronously here: this
+    // function runs inside the button callback when the user clicks Start/Stop,
+    // and OBS would reload/delete the properties widgets while the clicked
+    // button's Qt slot is still on the stack. Button callbacks return true, so
+    // OBS queues the properties refresh itself after the callback returns.
 }
 
 bool startSession(PlcSource* self, std::string& error) {
@@ -408,6 +444,7 @@ bool startSession(PlcSource* self, std::string& error) {
     const std::string audio_name = obs_data_get_string(settings, kAudioSourceKey);
     const std::string text_name = obs_data_get_string(settings, kTextSourceKey);
     const std::string txt_path = obs_data_get_string(settings, kTxtPathKey);
+    const long long max_words = readMaxWords(settings);
     obs_data_release(settings);
 
     if (audio_name.empty()) {
@@ -499,6 +536,7 @@ bool startSession(PlcSource* self, std::string& error) {
     session->asr_model_path = asr_path;
     session->vad_model_path = vad_path;
     session->txt_path = txt_path;
+    session->max_display_words = static_cast<std::size_t>(max_words);
     session->ring.reset(static_cast<size_t>(audio_info.samples_per_sec) * kMaxQueueSeconds);
 
     // Clear the subtitle source for the new session (we are on the UI thread).
@@ -546,41 +584,55 @@ void sourceDestroy(void* data) {
     auto* self = static_cast<PlcSource*>(data);
     if (!self) return;
     // Stopping on the UI/destroy thread: detach, flush, join, release.
-    stopSession(self, "Stopped", false, false);
+    stopSession(self, "Stopped", false);
     delete self;
+}
+
+long long readMaxWords(obs_data_t* settings) {
+    // Set the default on the settings object so old scene collections that do
+    // not yet contain max_words pick up the default instead of 0 (unlimited).
+    obs_data_set_default_int(settings, kMaxWordsKey, kDefaultMaxWords);
+    long long value = obs_data_get_int(settings, kMaxWordsKey);
+    if (value < 0) value = 0;
+    if (value > kMaxWordsLimit) value = kMaxWordsLimit;
+    return value;
 }
 
 void sourceDefaults(obs_data_t* settings) {
     obs_data_set_default_string(settings, kAudioSourceKey, "");
     obs_data_set_default_string(settings, kTextSourceKey, "");
+    obs_data_set_default_int(settings, kMaxWordsKey, kDefaultMaxWords);
     const std::string path = defaultTxtPath();
     obs_data_set_default_string(settings, kTxtPathKey, path.c_str());
 }
 
-bool onStartClicked(obs_properties_t* /*props*/, obs_property_t* /*property*/, void* data) {
+bool onStartClicked(obs_properties_t* props, obs_property_t* /*property*/, void* data) {
     auto* self = static_cast<PlcSource*>(data);
     if (!self) return false;
     if (self->session) {
         setStatusLocal(self, "Already running", false);
+        applyStatusToProperties(props, self);
         return true;
     }
     std::string error;
     if (!startSession(self, error)) {
         blog(LOG_WARNING, "[PersianLiveCaption] cannot start: %s", error.c_str());
         setStatusLocal(self, "Error: " + error, true);
-        return true;
     }
+    applyStatusToProperties(props, self);
     return true;
 }
 
-bool onStopClicked(obs_properties_t* /*props*/, obs_property_t* /*property*/, void* data) {
+bool onStopClicked(obs_properties_t* props, obs_property_t* /*property*/, void* data) {
     auto* self = static_cast<PlcSource*>(data);
     if (!self) return false;
     if (!self->session) {
         setStatusLocal(self, "Not running", false);
+        applyStatusToProperties(props, self);
         return true;
     }
-    stopSession(self, "Stopped", false, true);
+    stopSession(self, "Stopped", false);
+    applyStatusToProperties(props, self);
     return true;
 }
 
@@ -635,6 +687,18 @@ obs_properties_t* sourceProperties(void* data) {
                   self ? self->source : nullptr);
 
     obs_data_t* settings = self && self->source ? obs_source_get_settings(self->source) : nullptr;
+    if (settings) readMaxWords(settings);
+    obs_property_t* max_words = obs_properties_add_int(
+        props, kMaxWordsKey, "Max Words in Subtitle Source (0 = unlimited)", 0,
+        static_cast<int>(kMaxWordsLimit), 1);
+    if (max_words) {
+        obs_property_set_long_description(
+            max_words,
+            "Maximum words shown in the subtitle source. When the page reaches this "
+            "count, the next words clear the source and start a new page. "
+            "The TXT file always keeps the full committed text.");
+    }
+
     const char* current_path = settings ? obs_data_get_string(settings, kTxtPathKey) : "";
     const std::string default_path = defaultTxtPath();
     obs_properties_add_path(props, kTxtPathKey, "Output TXT File (UTF-8, committed text)",

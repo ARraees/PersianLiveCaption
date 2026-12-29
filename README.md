@@ -15,7 +15,8 @@ recognition and live subtitles, powered by
 - Streaming Persian recognition (`fa`) with TinyASR's `en-fa` model and Silero
   VAD.
 - Updates an existing OBS **Text (GDI+)** source with live partial/committed
-  subtitles.
+  subtitles, with a configurable max-words page limit that clears and refills
+  the subtitle source.
 - Writes committed UTF-8 text (no BOM, Persian text and ZWNJ preserved) to a
   TXT file.
 - Fully offline at runtime: the decompressed models are loaded from the plugin
@@ -132,7 +133,8 @@ Restart OBS after installing.
 3. Add **Persian Live Caption** in the Sources dock. The source has no video of
    its own; it only shows controls in Properties.
 4. Select **Persian Live Caption** and open **Properties**.
-5. Choose the audio source, the subtitle **Text (GDI+)** source, and the output
+5. Choose the audio source, the subtitle **Text (GDI+)** source, the max words
+   shown in the subtitle source (default `10`, `0` = unlimited), and the output
    TXT path (UTF-8, committed text only).
 6. Click **Start Recognition**. The status changes to `Running (Persian)` once
    the models are loaded. Reopen Properties at any time to see the status and
@@ -141,8 +143,10 @@ Restart OBS after installing.
    audio, finalizes recognition, writes the final committed text, and releases
    resources.
 
-The TXT file is truncated when a session starts and contains committed text
-only. Partial recognition updates are shown in the subtitle source but are not
+When the subtitle source reaches the configured number of words, the next
+words clear the source and start a new page. The TXT file is not paged: it is
+truncated when a session starts and contains the full committed text only.
+Partial recognition updates are shown in the subtitle source but are not
 appended to the TXT file.
 
 ## Notes and limitations

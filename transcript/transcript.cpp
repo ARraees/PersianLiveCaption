@@ -1,5 +1,7 @@
 #include "transcript/transcript.h"
 
+#include <algorithm>
+
 namespace plc {
 namespace {
 
@@ -112,6 +114,29 @@ std::string Transcript::displayText() const {
     if (committed_text_.empty()) return partial_text_;
     if (partial_text_.empty()) return committed_text_;
     return committed_text_ + " " + partial_text_;
+}
+
+std::string Transcript::displayTextLimited(std::size_t max_words) const {
+    const std::size_t committed_count = committed_words_.size();
+    const std::size_t partial_count = partial_words_.size();
+    const std::size_t total = committed_count + partial_count;
+    if (total == 0) return {};
+    if (max_words == 0 || total <= max_words) return displayText();
+
+    // A partial result starts at the next global word index, so anchor the active
+    // page there; otherwise anchor it at the last committed word. This keeps each
+    // word on exactly one page even while partial results are revised.
+    const std::size_t anchor = partial_count > 0 ? committed_count : committed_count - 1;
+    const std::size_t page_start = (anchor / max_words) * max_words;
+    const std::size_t page_end = std::min(total, page_start + max_words);
+
+    std::vector<std::string> tokens;
+    tokens.reserve(page_end - page_start);
+    for (std::size_t i = page_start; i < page_end; ++i) {
+        tokens.push_back(i < committed_count ? committed_words_[i].text
+                                             : partial_words_[i - committed_count].text);
+    }
+    return joinTokenTexts(tokens);
 }
 
 }  // namespace plc

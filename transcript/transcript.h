@@ -2,6 +2,7 @@
 
 #include "speech/speech_recognizer.h"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,11 @@ public:
 
     // Committed text followed by the current partial text (what a subtitle could show).
     std::string displayText() const;
+
+    // Subtitle page limited to max_words words (0 = unlimited). Words are paged by
+    // their position in the committed/partial stream; once a page is full, the next
+    // word starts a fresh page so the subtitle source clears and refills.
+    std::string displayTextLimited(std::size_t max_words) const;
 
 private:
     std::vector<SpeechWord> committed_words_;

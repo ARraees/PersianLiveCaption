@@ -134,6 +134,65 @@ void test_transcript_partial_and_committed() {
     CHECK_EQ(transcript.displayText(), "");
 }
 
+void test_transcript_max_words() {
+    plc::Transcript transcript;
+    plc::RecognitionUpdate commit1;
+    commit1.committed_words = words({"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10"});
+    transcript.apply(commit1);
+    CHECK_EQ(transcript.displayTextLimited(10), "w1 w2 w3 w4 w5 w6 w7 w8 w9 w10");
+    CHECK_EQ(transcript.displayTextLimited(0), "w1 w2 w3 w4 w5 w6 w7 w8 w9 w10");
+
+    // Word 11 starts a new page: the subtitle source clears and refills.
+    plc::RecognitionUpdate partial;
+    partial.partial_changed = true;
+    partial.partial_words = words({"w11"});
+    transcript.apply(partial);
+    CHECK_EQ(transcript.displayTextLimited(10), "w11");
+    CHECK_EQ(transcript.displayText(), "w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11");
+
+    partial.partial_words = words({"w11", "w12", "w13"});
+    transcript.apply(partial);
+    CHECK_EQ(transcript.displayTextLimited(10), "w11 w12 w13");
+
+    plc::RecognitionUpdate commit2;
+    commit2.committed_words = words({"w11", "w12", "w13"});
+    commit2.partial_changed = true;
+    commit2.partial_words = {};
+    transcript.apply(commit2);
+    CHECK_EQ(transcript.displayTextLimited(10), "w11 w12 w13");
+
+    plc::RecognitionUpdate commit3;
+    commit3.committed_words = words({"w14", "w15", "w16", "w17", "w18", "w19", "w20"});
+    transcript.apply(commit3);
+    CHECK_EQ(transcript.displayTextLimited(10), "w11 w12 w13 w14 w15 w16 w17 w18 w19 w20");
+
+    plc::RecognitionUpdate partial2;
+    partial2.partial_changed = true;
+    partial2.partial_words = words({"w21", "w22"});
+    transcript.apply(partial2);
+    CHECK_EQ(transcript.displayTextLimited(10), "w21 w22");
+
+    // Unlimited keeps the full text while the limited view is paged.
+    CHECK_EQ(transcript.displayTextLimited(0),
+             "w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22");
+    CHECK_EQ(transcript.displayTextLimited(1), "w21");
+    CHECK_EQ(transcript.displayTextLimited(2), "w21 w22");
+
+    // A page made of committed and partial words is capped at max_words.
+    plc::Transcript mixed;
+    plc::RecognitionUpdate mixed_commit;
+    mixed_commit.committed_words = words({"a1", "a2", "a3", "a4", "a5", "a6", "a7"});
+    mixed.apply(mixed_commit);
+    plc::RecognitionUpdate mixed_partial;
+    mixed_partial.partial_changed = true;
+    mixed_partial.partial_words = words({"a8", "a9"});
+    mixed.apply(mixed_partial);
+    CHECK_EQ(mixed.displayTextLimited(10), "a1 a2 a3 a4 a5 a6 a7 a8 a9");
+    mixed_partial.partial_words = words({"a8", "a9", "a10", "a11"});
+    mixed.apply(mixed_partial);
+    CHECK_EQ(mixed.displayTextLimited(10), "a1 a2 a3 a4 a5 a6 a7 a8 a9 a10");
+}
+
 void test_txt_file_writer() {
     namespace fs = std::filesystem;
     const fs::path path = fs::temp_directory_path() / "plc_core_tests_output.txt";
@@ -322,6 +381,7 @@ int main() {
 
     test_join_token_texts();
     test_transcript_partial_and_committed();
+    test_transcript_max_words();
     test_txt_file_writer();
     test_audio_ring_buffer();
     test_streaming_resampler();
