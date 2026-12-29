@@ -13,6 +13,10 @@ namespace plc {
 std::string joinTokenTexts(const std::vector<std::string>& tokens);
 std::string joinWordTexts(const std::vector<SpeechWord>& words);
 
+// Removes Unicode punctuation (including Persian punctuation such as ، ؛ ؟ and
+// ASCII . ? ! ,) from a UTF-8 token. Letters, digits, spaces and ZWNJ are kept.
+std::string stripPunctuation(const std::string& text);
+
 // Result of applying a recognizer update to the transcript.
 struct TranscriptDelta {
     bool committed_changed = false;

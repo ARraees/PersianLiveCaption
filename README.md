@@ -17,6 +17,8 @@ recognition and live subtitles, powered by
 - Updates an existing OBS **Text (GDI+)** source with live partial/committed
   subtitles, with a configurable max-words page limit that clears and refills
   the subtitle source.
+- Filters out punctuation (such as `.` `?` `!` `،` `؟` `؛`) so it never appears
+  in subtitles or the TXT output.
 - Writes committed UTF-8 text (no BOM, Persian text and ZWNJ preserved) to a
   TXT file.
 - Fully offline at runtime: the decompressed models are loaded from the plugin
@@ -99,10 +101,10 @@ build/dist/
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-- `core_tests` covers token joining (Persian punctuation, ZWNJ, mixed
-  Persian/English), partial/committed transcript deltas, replacement handling,
-  UTF-8 TXT output (including Unicode file paths), the audio ring buffer, and
-  the streaming resampler.
+- `core_tests` covers token joining (ZWNJ, mixed Persian/English), punctuation
+  removal, partial/committed transcript deltas, replacement handling, max-words
+  paging, UTF-8 TXT output (including Unicode file paths), the audio ring
+  buffer, and the streaming resampler.
 - `tinyasr_streaming_test` runs TinyASR on `tests/data/fa_sample.wav` in 100 ms
   chunks and reports processing time versus audio length (the fixture under
   `tests/data/` is intentionally ignored by Git).
@@ -144,10 +146,11 @@ Restart OBS after installing.
    resources.
 
 When the subtitle source reaches the configured number of words, the next
-words clear the source and start a new page. The TXT file is not paged: it is
-truncated when a session starts and contains the full committed text only.
-Partial recognition updates are shown in the subtitle source but are not
-appended to the TXT file.
+words clear the source and start a new page. Punctuation from the recognizer is
+removed before text is stored and does not count toward the page limit. The TXT
+file is not paged: it is truncated when a session starts and contains the full
+committed text only. Partial recognition updates are shown in the subtitle
+source but are not appended to the TXT file.
 
 ## Notes and limitations
 

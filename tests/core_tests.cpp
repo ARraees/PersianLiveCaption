@@ -68,6 +68,31 @@ void test_join_token_texts() {
     CHECK_EQ(joinTokenTexts({}), "");
 }
 
+void test_strip_punctuation() {
+    using plc::stripPunctuation;
+    const std::string zwnj = "\xE2\x80\x8C";
+
+    // ASCII and Persian punctuation are removed from tokens.
+    CHECK_EQ(stripPunctuation("سلام."), "سلام");
+    CHECK_EQ(stripPunctuation("خوبی؟"), "خوبی");
+    CHECK_EQ(stripPunctuation("چطوری!"), "چطوری");
+    CHECK_EQ(stripPunctuation("می‌آید،"), "می‌آید");
+    CHECK_EQ(stripPunctuation("OBS?"), "OBS");
+    CHECK_EQ(stripPunctuation("«سلام»"), "سلام");
+    CHECK_EQ(stripPunctuation("(تست)"), "تست");
+    CHECK_EQ(stripPunctuation("..."), "");
+    CHECK_EQ(stripPunctuation("؟ ! ، ."), "   ");
+
+    // Digits, English letters, Persian letters and ZWNJ are preserved.
+    CHECK_EQ(stripPunctuation("۱۲۳"), "۱۲۳");
+    CHECK_EQ(stripPunctuation("2026"), "2026");
+    CHECK_EQ(stripPunctuation(std::string("می") + zwnj + "روم."),
+             std::string("می") + zwnj + "روم");
+
+    // Multi-word punctuation removal inside a token.
+    CHECK_EQ(stripPunctuation("سلام،دنیا!"), "سلامدنیا");
+}
+
 void test_transcript_partial_and_committed() {
     plc::Transcript transcript;
 
@@ -96,37 +121,46 @@ void test_transcript_partial_and_committed() {
     CHECK_EQ(transcript.partialText(), "");
 
     // Appending more committed words produces only the new suffix (with a leading space).
+    // Punctuation from the recognizer is dropped before it reaches any text output.
     plc::RecognitionUpdate commit2;
     commit2.committed_words = words({"چطوری؟"});
     plc::TranscriptDelta d3 = transcript.apply(commit2);
     CHECK(d3.committed_changed);
-    CHECK_EQ(d3.committed_delta, " چطوری؟");
-    CHECK_EQ(transcript.committedText(), "سلام دنیا چطوری؟");
+    CHECK_EQ(d3.committed_delta, " چطوری");
+    CHECK_EQ(transcript.committedText(), "سلام دنیا چطوری");
 
     // New partial text after committed text.
     plc::RecognitionUpdate partial2;
     partial2.partial_changed = true;
-    partial2.partial_words = words({"خوبم", "مرسی"});
+    partial2.partial_words = words({"خوبم،", "مرسی!"});
     plc::TranscriptDelta d4 = transcript.apply(partial2);
     CHECK(d4.partial_changed);
     CHECK_EQ(d4.partial_text, "خوبم مرسی");
-    CHECK_EQ(transcript.committedText(), "سلام دنیا چطوری؟");
-    CHECK_EQ(transcript.displayText(), "سلام دنیا چطوری؟ خوبم مرسی");
+    CHECK_EQ(transcript.committedText(), "سلام دنیا چطوری");
+    CHECK_EQ(transcript.displayText(), "سلام دنیا چطوری خوبم مرسی");
 
     // Same partial content again produces no delta.
     plc::TranscriptDelta d5 = transcript.apply(partial2);
     CHECK(!d5.partial_changed);
     CHECK(!d5.committed_changed);
 
-    // Full-context replacement replaces all committed words.
+    // Punctuation-only tokens are dropped and never add spaces or TXT deltas.
+    plc::RecognitionUpdate punct_commit;
+    punct_commit.committed_words = words({"!", "،", "."});
+    plc::TranscriptDelta d_punct = transcript.apply(punct_commit);
+    CHECK(!d_punct.committed_changed);
+    CHECK_EQ(transcript.committedText(), "سلام دنیا چطوری");
+    CHECK_EQ(transcript.displayText(), "سلام دنیا چطوری خوبم مرسی");
+
+    // Full-context replacement replaces all committed words, also punctuation-free.
     plc::RecognitionUpdate replace;
     replace.replace_all = true;
     replace.replacement_words = words({"سلام", "دنیا", "!"});
     plc::TranscriptDelta d6 = transcript.apply(replace);
     CHECK(d6.committed_changed);
     CHECK(d6.replaced_all);
-    CHECK_EQ(d6.committed_delta, "سلام دنیا!");
-    CHECK_EQ(transcript.committedText(), "سلام دنیا!");
+    CHECK_EQ(d6.committed_delta, "سلام دنیا");
+    CHECK_EQ(transcript.committedText(), "سلام دنیا");
 
     transcript.clear();
     CHECK_EQ(transcript.committedText(), "");
@@ -191,6 +225,23 @@ void test_transcript_max_words() {
     mixed_partial.partial_words = words({"a8", "a9", "a10", "a11"});
     mixed.apply(mixed_partial);
     CHECK_EQ(mixed.displayTextLimited(10), "a1 a2 a3 a4 a5 a6 a7 a8 a9 a10");
+
+    // Punctuation tokens do not consume the max-words budget or start a new page.
+    plc::Transcript punct_page;
+    plc::RecognitionUpdate punct_commit;
+    punct_commit.committed_words = words({"p1.", "p2،", "!", "p3؟", "p4", "p5"});
+    punct_page.apply(punct_commit);
+    CHECK(punct_page.committedWords().size() == 5u);
+    CHECK_EQ(punct_page.committedText(), "p1 p2 p3 p4 p5");
+    CHECK_EQ(punct_page.displayTextLimited(5), "p1 p2 p3 p4 p5");
+
+    plc::RecognitionUpdate punct_partial;
+    punct_partial.partial_changed = true;
+    punct_partial.partial_words = words({".", "p6?", "..."});
+    punct_page.apply(punct_partial);
+    CHECK(punct_page.partialWords().size() == 1u);
+    CHECK_EQ(punct_page.displayTextLimited(5), "p6");
+    CHECK_EQ(punct_page.displayText(), "p1 p2 p3 p4 p5 p6");
 }
 
 void test_txt_file_writer() {
@@ -380,6 +431,7 @@ int main() {
 #endif
 
     test_join_token_texts();
+    test_strip_punctuation();
     test_transcript_partial_and_committed();
     test_transcript_max_words();
     test_txt_file_writer();

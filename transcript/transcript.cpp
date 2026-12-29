@@ -1,12 +1,131 @@
 #include "transcript/transcript.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <iterator>
 
 namespace plc {
 namespace {
 
 bool starts_with(const std::string& s, const char* prefix) {
     return s.rfind(prefix, 0) == 0;
+}
+
+bool is_punctuation_codepoint(uint32_t cp) {
+    // ASCII punctuation and symbols: ! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \ ] ^ _ ` { | } ~
+    if (cp <= 0x7F) {
+        return (cp >= 0x21 && cp <= 0x2F) || (cp >= 0x3A && cp <= 0x40) ||
+               (cp >= 0x5B && cp <= 0x60) || (cp >= 0x7B && cp <= 0x7E);
+    }
+
+    // Latin-1 punctuation/symbols commonly used with text (¡ « » ¿ · § ¶ etc.).
+    if (cp == 0x00A1 || cp == 0x00AB || cp == 0x00B7 || cp == 0x00BB || cp == 0x00BF ||
+        cp == 0x00A7 || cp == 0x00B6) {
+        return true;
+    }
+
+    // Arabic/Persian punctuation: ، ؛ ؟ ۔ ٪ ٫ ٬ ٭ and ornate parentheses.
+    if (cp == 0x060C || cp == 0x061B || cp == 0x061F || cp == 0x066A || cp == 0x066B ||
+        cp == 0x066C || cp == 0x066D || cp == 0x06D4 || cp == 0xFD3E || cp == 0xFD3F) {
+        return true;
+    }
+
+    // General punctuation: dashes, quotes, ellipsis, bullet, etc. U+200C (ZWNJ) and
+    // U+200D (ZWJ) are format characters, not punctuation, and must be preserved.
+    if (cp == 0x200C || cp == 0x200D) return false;
+    if ((cp >= 0x2010 && cp <= 0x2027) || (cp >= 0x2030 && cp <= 0x205E)) return true;
+
+    // CJK punctuation, vertical forms, compatibility forms and fullwidth punctuation.
+    if (cp >= 0x2E00 && cp <= 0x2E7F) return true;
+    if (cp >= 0x3001 && cp <= 0x303F) return true;
+    if (cp >= 0xFE10 && cp <= 0xFE1F) return true;
+    if (cp >= 0xFE30 && cp <= 0xFE6F) return true;
+    if ((cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) ||
+        (cp >= 0xFF3B && cp <= 0xFF40) || (cp >= 0xFF5B && cp <= 0xFF65)) {
+        return true;
+    }
+    return false;
+}
+
+bool decode_utf8(const std::string& s, std::size_t& i, uint32_t& cp) {
+    const unsigned char first = static_cast<unsigned char>(s[i]);
+    if (first < 0x80) {
+        cp = first;
+        ++i;
+        return true;
+    }
+
+    int extra = 0;
+    uint32_t value = 0;
+    if ((first & 0xE0) == 0xC0) {
+        extra = 1;
+        value = first & 0x1F;
+    } else if ((first & 0xF0) == 0xE0) {
+        extra = 2;
+        value = first & 0x0F;
+    } else if ((first & 0xF8) == 0xF0) {
+        extra = 3;
+        value = first & 0x07;
+    } else {
+        // Invalid lead byte: skip it rather than passing broken UTF-8 through.
+        ++i;
+        return false;
+    }
+
+    if (i + static_cast<std::size_t>(extra) >= s.size()) {
+        ++i;
+        return false;
+    }
+    for (int k = 1; k <= extra; ++k) {
+        const unsigned char next = static_cast<unsigned char>(s[i + static_cast<std::size_t>(k)]);
+        if ((next & 0xC0) != 0x80) {
+            ++i;
+            return false;
+        }
+        value = (value << 6) | (next & 0x3F);
+    }
+    i += static_cast<std::size_t>(extra + 1);
+    cp = value;
+    return true;
+}
+
+void append_utf8(std::string& out, uint32_t cp) {
+    if (cp <= 0x7F) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp <= 0x7FF) {
+        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp <= 0xFFFF) {
+        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
+bool is_ascii_whitespace(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v';
+}
+
+bool has_non_whitespace(const std::string& s) {
+    return std::any_of(s.begin(), s.end(),
+                       [](char c) { return !is_ascii_whitespace(c); });
+}
+
+std::vector<SpeechWord> sanitize_words(const std::vector<SpeechWord>& words) {
+    std::vector<SpeechWord> out;
+    out.reserve(words.size());
+    for (const SpeechWord& word : words) {
+        SpeechWord sanitized = word;
+        sanitized.text = stripPunctuation(word.text);
+        if (!has_non_whitespace(sanitized.text)) continue;
+        out.push_back(std::move(sanitized));
+    }
+    return out;
 }
 
 bool starts_with_closing_punctuation(const std::string& token) {
@@ -36,6 +155,24 @@ bool starts_with_zwnj(const std::string& s) {
 
 }  // namespace
 
+std::string stripPunctuation(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const std::size_t start = i;
+        uint32_t cp = 0;
+        if (!decode_utf8(text, i, cp)) {
+            // Skip an invalid byte sequence; valid UTF-8 is preserved unchanged.
+            continue;
+        }
+        if (cp == 0xFEFF) continue;  // BOM / zero-width no-break space
+        if (is_punctuation_codepoint(cp)) continue;
+        out.append(text, start, i - start);
+    }
+    return out;
+}
+
 std::string joinTokenTexts(const std::vector<std::string>& tokens) {
     std::string out;
     for (const std::string& token : tokens) {
@@ -64,7 +201,7 @@ TranscriptDelta Transcript::apply(const RecognitionUpdate& update) {
     TranscriptDelta delta;
 
     if (update.replace_all) {
-        committed_words_ = update.replacement_words;
+        committed_words_ = sanitize_words(update.replacement_words);
         std::string new_text = joinWordTexts(committed_words_);
         if (new_text != committed_text_) {
             committed_text_ = std::move(new_text);
@@ -73,8 +210,10 @@ TranscriptDelta Transcript::apply(const RecognitionUpdate& update) {
             delta.committed_delta = committed_text_;
         }
     } else if (!update.committed_words.empty()) {
-        committed_words_.insert(committed_words_.end(), update.committed_words.begin(),
-                                update.committed_words.end());
+        std::vector<SpeechWord> sanitized = sanitize_words(update.committed_words);
+        committed_words_.insert(committed_words_.end(),
+                                std::make_move_iterator(sanitized.begin()),
+                                std::make_move_iterator(sanitized.end()));
         std::string new_text = joinWordTexts(committed_words_);
         if (new_text != committed_text_) {
             if (new_text.size() > committed_text_.size() &&
@@ -91,7 +230,7 @@ TranscriptDelta Transcript::apply(const RecognitionUpdate& update) {
     }
 
     if (update.partial_changed) {
-        partial_words_ = update.partial_words;
+        partial_words_ = sanitize_words(update.partial_words);
         std::string new_partial = joinWordTexts(partial_words_);
         if (new_partial != partial_text_) {
             partial_text_ = std::move(new_partial);
