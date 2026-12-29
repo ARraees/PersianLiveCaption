@@ -5,10 +5,14 @@
 #include <windows.h>
 #endif
 
+#include "audio/audio_ring_buffer.h"
+#include "audio/streaming_resampler.h"
 #include "output/txt_file_writer.h"
 #include "speech/speech_recognizer.h"
 #include "transcript/transcript.h"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -174,6 +178,141 @@ void test_txt_file_writer() {
     fs::remove(path, ec);
 }
 
+void test_audio_ring_buffer() {
+    plc::AudioRingBuffer ring;
+    ring.reset(5);
+
+    const float a[] = {1, 2, 3, 4};
+    CHECK(ring.write(a, 4) == 4);
+    CHECK(ring.available() == 4);
+    CHECK(ring.droppedSamples() == 0);
+
+    // Not enough space: writes 1 sample and drops the rest (newest dropped).
+    const float b[] = {5, 6, 7};
+    CHECK(ring.write(b, 3) == 1);
+    CHECK(ring.droppedSamples() == 2);
+    CHECK(ring.available() == 5);
+
+    float out[8] = {};
+    CHECK(ring.read(out, 2) == 2);
+    CHECK(out[0] == 1.0f && out[1] == 2.0f);
+    CHECK(ring.available() == 3);
+
+    // Wraps around the end of the backing buffer. Only 2 slots are free, so
+    // the third sample is dropped and accounted for.
+    const float c[] = {8, 9, 10};
+    CHECK(ring.write(c, 3) == 2);
+    CHECK(ring.droppedSamples() == 3);
+    CHECK(ring.available() == 5);
+
+    CHECK(ring.read(out, 8) == 5);
+    CHECK(out[0] == 3.0f && out[1] == 4.0f && out[2] == 5.0f && out[3] == 8.0f &&
+          out[4] == 9.0f);
+    CHECK(ring.read(out, 8) == 0);
+
+    ring.reset(2);
+    CHECK(ring.available() == 0);
+    CHECK(ring.droppedSamples() == 0);
+    CHECK(ring.write(a, 2) == 2);
+    CHECK(ring.write(c, 1) == 0);
+    CHECK(ring.droppedSamples() == 1);
+}
+
+void test_streaming_resampler() {
+    // 48 kHz -> 16 kHz: chunked processing must match single-shot processing.
+    std::vector<float> input48(48000);
+    for (size_t i = 0; i < input48.size(); ++i) {
+        input48[i] = static_cast<float>(std::sin(2.0 * 3.141592653589793 * 440.0 *
+                                                static_cast<double>(i) / 48000.0));
+    }
+
+    plc::StreamingResampler whole;
+    whole.configure(48000, 16000);
+    std::vector<float> whole_out;
+    whole.process(input48.data(), input48.size(), whole_out);
+    CHECK(whole_out.size() == 16000);
+
+    plc::StreamingResampler chunked;
+    chunked.configure(48000, 16000);
+    std::vector<float> chunked_out;
+    const size_t chunks[] = {1024, 480, 1, 2048, 960};
+    size_t offset = 0;
+    size_t ci = 0;
+    while (offset < input48.size()) {
+        const size_t n = std::min(chunks[ci++ % 5], input48.size() - offset);
+        chunked.process(input48.data() + offset, n, chunked_out);
+        offset += n;
+    }
+    CHECK(chunked_out.size() == whole_out.size());
+    if (chunked_out.size() == whole_out.size()) {
+        bool identical = true;
+        for (size_t i = 0; i < chunked_out.size(); ++i) {
+            if (chunked_out[i] != whole_out[i]) {
+                identical = false;
+                break;
+            }
+        }
+        CHECK(identical);
+        // Compare against ideal sine at 16 kHz (allow small linear interpolation error).
+        double max_err = 0.0;
+        for (size_t i = 0; i < whole_out.size(); ++i) {
+            const double expected = std::sin(2.0 * 3.141592653589793 * 440.0 *
+                                             static_cast<double>(i) / 16000.0);
+            max_err = std::max(max_err, std::abs(whole_out[i] - expected));
+        }
+        CHECK(max_err < 0.01);
+    }
+
+    // 44.1 kHz -> 16 kHz, streamed 100 ms chunks.
+    plc::StreamingResampler r441;
+    r441.configure(44100, 16000);
+    std::vector<float> out441;
+    std::vector<float> zero(4410, 0.0f);
+    for (int i = 0; i < 10; ++i) r441.process(zero.data(), zero.size(), out441);
+    CHECK(out441.size() >= 16000 && out441.size() <= 16002);
+
+    // 16 kHz passthrough.
+    plc::StreamingResampler pass;
+    pass.configure(16000, 16000);
+    CHECK(pass.passthrough());
+    std::vector<float> pass_out;
+    const float samples[] = {0.1f, 0.2f, 0.3f};
+    pass.process(samples, 3, pass_out);
+    CHECK(pass_out.size() == 3);
+    CHECK(pass_out[0] == 0.1f && pass_out[2] == 0.3f);
+}
+
+void test_txt_file_writer_utf8_path() {
+#ifdef _WIN32
+    namespace fs = std::filesystem;
+    // UTF-8 Persian filename in an otherwise ASCII temp directory.
+    const std::string dir = fs::temp_directory_path().string();
+    const std::string utf8_path = dir + "\\plc_سلام_آزمایش.txt";
+
+    plc::TxtFileWriter writer;
+    std::string error;
+    CHECK(writer.open(utf8_path, false, error));
+    CHECK(writer.append("متن فارسی ۱۲۳", error));
+    writer.close();
+
+    const int needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8_path.data(),
+                                           static_cast<int>(utf8_path.size()), nullptr, 0);
+    CHECK(needed > 0);
+    if (needed > 0) {
+        std::wstring wide(static_cast<size_t>(needed), L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8_path.data(),
+                            static_cast<int>(utf8_path.size()), wide.data(), needed);
+        std::ifstream in(wide, std::ios::binary);
+        CHECK(static_cast<bool>(in));
+        std::string bytes((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+        CHECK_EQ(bytes, "متن فارسی ۱۲۳");
+        in.close();
+        DeleteFileW(wide.c_str());
+    }
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -184,6 +323,9 @@ int main() {
     test_join_token_texts();
     test_transcript_partial_and_committed();
     test_txt_file_writer();
+    test_audio_ring_buffer();
+    test_streaming_resampler();
+    test_txt_file_writer_utf8_path();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " test check(s) failed\n";

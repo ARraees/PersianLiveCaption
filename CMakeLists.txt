@@ -9,6 +9,8 @@ if(MSVC)
     add_compile_options(/utf-8 /W4 /permissive-)
 endif()
 
+find_program(POWERSHELL_EXECUTABLE powershell REQUIRED)
+
 # ---------------------------------------------------------------------------
 # TinyASR static library (built from the submodule with the C API enabled)
 # ---------------------------------------------------------------------------
@@ -30,9 +32,34 @@ set_target_properties(tinyasr PROPERTIES
 )
 
 # ---------------------------------------------------------------------------
+# Models: decompress the submodule's .gz models for runtime use.
+# Runtime never downloads anything; the plugin loads the uncompressed files
+# from its OBS data directory (data/obs-plugins/PersianLiveCaption/models).
+# ---------------------------------------------------------------------------
+set(PLC_MODEL_DIR "${CMAKE_BINARY_DIR}/models")
+add_custom_command(
+    OUTPUT "${PLC_MODEL_DIR}/en-fa.tzf" "${PLC_MODEL_DIR}/silero_vad.onnx"
+    COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
+            -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/decompress_models.ps1"
+            -SourceDir "${TINYASR_ROOT}/models"
+            -DestDir "${PLC_MODEL_DIR}"
+    DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/decompress_models.ps1"
+        "${TINYASR_ROOT}/models/en-fa.tzf.gz"
+        "${TINYASR_ROOT}/models/silero_vad.onnx.gz"
+    COMMENT "Decompressing TinyASR models"
+    VERBATIM
+)
+add_custom_target(plc_models ALL
+    DEPENDS "${PLC_MODEL_DIR}/en-fa.tzf" "${PLC_MODEL_DIR}/silero_vad.onnx"
+)
+
+# ---------------------------------------------------------------------------
 # Core library (independent of OBS; reused by plugin, tests and tools)
 # ---------------------------------------------------------------------------
 add_library(plc_core STATIC
+    audio/audio_ring_buffer.cpp
+    audio/streaming_resampler.cpp
     audio/wav_reader.cpp
     output/txt_file_writer.cpp
     speech/tinyasr_recognizer.cpp
@@ -65,8 +92,8 @@ if(BUILD_TESTING)
     add_executable(tinyasr_streaming_test tests/tinyasr_streaming_test.cpp)
     target_link_libraries(tinyasr_streaming_test PRIVATE plc_core)
 
-    set(PLC_TEST_ASR_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/build/models/en-fa.tzf")
-    set(PLC_TEST_VAD_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/build/models/silero_vad.onnx")
+    set(PLC_TEST_ASR_MODEL "${PLC_MODEL_DIR}/en-fa.tzf")
+    set(PLC_TEST_VAD_MODEL "${PLC_MODEL_DIR}/silero_vad.onnx")
     set(PLC_TEST_WAV "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/fa_sample.wav")
     if(EXISTS "${PLC_TEST_ASR_MODEL}" AND EXISTS "${PLC_TEST_VAD_MODEL}" AND EXISTS "${PLC_TEST_WAV}")
         add_test(
@@ -75,5 +102,96 @@ if(BUILD_TESTING)
                 "${PLC_TEST_ASR_MODEL}" "${PLC_TEST_VAD_MODEL}" "${PLC_TEST_WAV}"
                 "fa" "${CMAKE_CURRENT_BINARY_DIR}/tinyasr_streaming_test_out" "100"
         )
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# OBS Studio plugin (source with Properties panel; no Qt dependency)
+# ---------------------------------------------------------------------------
+option(PLC_BUILD_OBS_PLUGIN "Build the OBS Studio plugin" ON)
+set(OBS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/obs-studio-src" CACHE PATH
+    "Path to a sparse checkout of the OBS Studio source (only libobs headers are needed)")
+set(OBS_DLL "C:/Program Files/obs-studio/bin/64bit/obs.dll" CACHE FILEPATH
+    "Path to the installed OBS Studio obs.dll")
+
+if(PLC_BUILD_OBS_PLUGIN)
+    set(OBS_INCLUDE_DIR "${OBS_SOURCE_DIR}/libobs")
+    if(EXISTS "${OBS_INCLUDE_DIR}/obs.h" AND EXISTS "${OBS_DLL}")
+        # obs-config.h includes a generated obsconfig.h; provide a minimal one.
+        set(OBS_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated/obs-sdk")
+        file(MAKE_DIRECTORY "${OBS_GENERATED_DIR}")
+        file(WRITE "${OBS_GENERATED_DIR}/obsconfig.h"
+"#pragma once
+#define OBS_DATA_PATH \"data\"
+#define OBS_PLUGIN_PATH \"obs-plugins/64bit\"
+#define OBS_PLUGIN_DESTINATION \"obs-plugins/64bit\"
+#define OBS_RELEASE_CANDIDATE 0
+#define OBS_BETA 0
+")
+
+        # OBS installations ship obs.dll without an import library. Generate one
+        # from the DLL's export table using the MSVC toolchain.
+        get_filename_component(_obs_linker_dir "${CMAKE_LINKER}" DIRECTORY)
+        find_program(OBS_DUMPBIN_EXECUTABLE dumpbin HINTS "${_obs_linker_dir}" REQUIRED)
+        find_program(OBS_LIB_EXECUTABLE lib HINTS "${_obs_linker_dir}" REQUIRED)
+        set(OBS_SDK_DIR "${CMAKE_BINARY_DIR}/obs-sdk")
+        set(OBS_IMPORT_LIB "${OBS_SDK_DIR}/obs.lib")
+        set(OBS_DEF_FILE "${OBS_SDK_DIR}/obs.def")
+        add_custom_command(
+            OUTPUT "${OBS_IMPORT_LIB}"
+            COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
+                    -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_obs_import_lib.ps1"
+                    -ObsDll "${OBS_DLL}"
+                    -Dumpbin "${OBS_DUMPBIN_EXECUTABLE}"
+                    -LibExe "${OBS_LIB_EXECUTABLE}"
+                    -OutDef "${OBS_DEF_FILE}"
+                    -OutLib "${OBS_IMPORT_LIB}"
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_obs_import_lib.ps1"
+                    "${OBS_DLL}"
+            COMMENT "Generating OBS import library (obs.lib)"
+            VERBATIM
+        )
+        add_custom_target(plc_obs_import_lib DEPENDS "${OBS_IMPORT_LIB}")
+
+        add_library(PersianLiveCaption MODULE
+            plugin/plugin.cpp
+            plugin/plc_source.cpp
+        )
+        set_target_properties(PersianLiveCaption PROPERTIES
+            PREFIX ""
+            OUTPUT_NAME "PersianLiveCaption"
+        )
+        target_include_directories(PersianLiveCaption SYSTEM PRIVATE
+            "${OBS_INCLUDE_DIR}"
+            "${OBS_GENERATED_DIR}"
+            "${TINYASR_INCLUDE_DIR}"
+        )
+        target_link_libraries(PersianLiveCaption PRIVATE
+            plc_core
+            "${OBS_IMPORT_LIB}"
+        )
+        add_dependencies(PersianLiveCaption plc_obs_import_lib plc_models)
+
+        # Stage a drop-in OBS layout under build/dist.
+        set(PLC_DIST_DIR "${CMAKE_BINARY_DIR}/dist")
+        add_custom_command(TARGET PersianLiveCaption POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PLC_DIST_DIR}/obs-plugins/64bit"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory
+                    "${PLC_DIST_DIR}/data/obs-plugins/PersianLiveCaption/models"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "$<TARGET_FILE:PersianLiveCaption>"
+                    "${PLC_DIST_DIR}/obs-plugins/64bit/PersianLiveCaption.dll"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${PLC_MODEL_DIR}/en-fa.tzf"
+                    "${PLC_DIST_DIR}/data/obs-plugins/PersianLiveCaption/models/en-fa.tzf"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${PLC_MODEL_DIR}/silero_vad.onnx"
+                    "${PLC_DIST_DIR}/data/obs-plugins/PersianLiveCaption/models/silero_vad.onnx"
+            COMMENT "Staging PersianLiveCaption plugin into build/dist"
+            VERBATIM
+        )
+    else()
+        message(WARNING "OBS plugin skipped: missing ${OBS_INCLUDE_DIR}/obs.h or ${OBS_DLL}. "
+                        "Set OBS_SOURCE_DIR and OBS_DLL, or -DPLC_BUILD_OBS_PLUGIN=OFF.")
     endif()
 endif()
