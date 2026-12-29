@@ -262,10 +262,11 @@ std::string Transcript::displayTextLimited(std::size_t max_words) const {
     if (total == 0) return {};
     if (max_words == 0 || total <= max_words) return displayText();
 
-    // A partial result starts at the next global word index, so anchor the active
-    // page there; otherwise anchor it at the last committed word. This keeps each
-    // word on exactly one page even while partial results are revised.
-    const std::size_t anchor = partial_count > 0 ? committed_count : committed_count - 1;
+    // Display the page containing the newest recognized word (partial if present,
+    // otherwise the last committed word). Anchoring on the first partial word
+    // instead would freeze the page while a long partial result grows and make it
+    // jump to the last page only when the result commits, skipping middle words.
+    const std::size_t anchor = total - 1;
     const std::size_t page_start = (anchor / max_words) * max_words;
     const std::size_t page_end = std::min(total, page_start + max_words);
 

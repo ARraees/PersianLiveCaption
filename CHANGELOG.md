@@ -2,6 +2,14 @@
 
 All notable changes to PersianLiveCaption are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Subtitle max-words paging now advances as soon as the next word arrives during
+  continuous speech, instead of staying on the first page while a long partial
+  result grows and then jumping to the last page and skipping words in between.
+
 ## [0.1.0] - 2026-12-29
 
 Initial release.
