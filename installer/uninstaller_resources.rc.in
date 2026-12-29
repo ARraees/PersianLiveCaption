@@ -1,0 +1,7 @@
+#include "@PLC_RESOURCE_IDS@"
+#include <winres.h>
+
+#pragma code_page(65001)
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+1 24 "@PLC_UNINSTALLER_MANIFEST@"
