@@ -4,4 +4,49 @@
 #pragma code_page(65001)
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
+IDI_APP ICON "@PLC_ICON@"
+
+IDD_UNINSTALLER DIALOGEX 0, 0, 300, 166
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Uninstall Persian Live Caption"
+FONT 9, "Segoe UI"
+BEGIN
+    CONTROL         "", IDC_UNINSTALL_ICON, "STATIC", SS_ICON | WS_CHILD | WS_VISIBLE, 10, 10, 24, 24
+    LTEXT           "", IDC_UNINSTALL_HEADING, 42, 10, 248, 16, SS_LEFT | SS_NOPREFIX
+    LTEXT           "", IDC_UNINSTALL_SUBTITLE, 42, 26, 248, 10, SS_LEFT | SS_NOPREFIX
+    CONTROL         "", -1, "STATIC", SS_ETCHEDHORZ | WS_CHILD | WS_VISIBLE, 0, 42, 300, 1
+    LTEXT           "", IDC_UNINSTALL_BODY, 10, 50, 280, 84, SS_LEFT | SS_NOPREFIX
+    DEFPUSHBUTTON   "Uninstall", IDC_UNINSTALL_BUTTON, 172, 140, 58, 15
+    PUSHBUTTON      "Cancel", IDCANCEL, 236, 140, 54, 15
+END
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "PersianLiveCaption"
+            VALUE "FileDescription", "Uninstall Persian Live Caption"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "UNINSTALL_PersianLiveCaption"
+            VALUE "LegalCopyright", "Copyright (C) 2026 PersianLiveCaption contributors. GPL-3.0-or-later."
+            VALUE "OriginalFilename", "UNINSTALL_PersianLiveCaption.exe"
+            VALUE "ProductName", "Persian Live Caption for OBS"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
 1 24 "@PLC_UNINSTALLER_MANIFEST@"

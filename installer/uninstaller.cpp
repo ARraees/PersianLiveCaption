@@ -1,17 +1,23 @@
-#include "common.h"
+﻿#include "common.h"
+#include "install_ops.h"
 #include "resource_ids.h"
+#include "strings.h"
 #include "version.h"
+
+#include <objbase.h>
+
+#include <cwctype>
 
 namespace {
 
 using namespace plc_install;
 
-constexpr const wchar_t* kWindowTitle = L"Uninstall Persian Live Caption";
-
 struct Options {
     bool silent = false;
     bool skip_confirm = false;
     bool no_relaunch = false;
+    bool has_language = false;
+    Language language = Language::English;
 };
 
 Options parse_options() {
@@ -27,10 +33,30 @@ Options parse_options() {
             options.skip_confirm = true;
         } else if (arg == L"--no-relaunch") {
             options.no_relaunch = true;
+        } else if (arg == L"--lang" && i + 1 < argc) {
+            const std::wstring value = argv[++i];
+            std::wstring lower;
+            lower.reserve(value.size());
+            for (const wchar_t ch : value) {
+                lower.push_back(static_cast<wchar_t>(std::towlower(ch)));
+            }
+            if (lower.rfind(L"fa", 0) == 0 || lower == L"persian") {
+                options.has_language = true;
+                options.language = Language::Persian;
+            } else if (lower.rfind(L"en", 0) == 0 || lower == L"english") {
+                options.has_language = true;
+                options.language = Language::English;
+            }
         }
     }
     LocalFree(argv);
     return options;
+}
+
+Language detect_system_language() {
+    const LANGID lang = GetUserDefaultUILanguage();
+    return PRIMARYLANGID(lang) == LANG_PERSIAN ? Language::Persian
+                                               : Language::English;
 }
 
 bool hklm_uninstall_entry_exists() {
@@ -72,7 +98,7 @@ std::vector<std::filesystem::path> installed_files(const std::filesystem::path& 
 bool schedule_self_delete(const std::filesystem::path& self) {
     std::wstring command = L"cmd.exe /d /s /c \"ping -n 3 127.0.0.1 >nul & del /f /q \"";
     command += self.wstring();
-    command += L"\"\"";
+    command += L"\"";
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -92,22 +118,23 @@ bool schedule_self_delete(const std::filesystem::path& self) {
 
 enum class UninstallOutcome { Success, Relaunched, Failed };
 
-UninstallOutcome run_uninstall(const Options& options, std::wstring& error) {
+UninstallOutcome run_uninstall(const Options& options, Language language,
+                               std::wstring& error) {
+    const UninstallerStrings& strings = uninstaller_strings(language);
     const std::wstring self = get_module_path(nullptr);
     if (self.empty()) {
-        error = L"Cannot determine the uninstaller location.";
+        error = format_template(strings.err_failed,
+                                {L"Cannot determine the uninstaller location."});
         return UninstallOutcome::Failed;
     }
     const std::filesystem::path self_path(self);
     const std::wstring obs_dir = normalize_directory(self_path.parent_path().wstring());
     if (!has_obs_layout(obs_dir)) {
-        error = L"UNINSTALL_PersianLiveCaption.exe must be located in the OBS Studio "
-                L"folder (the folder that contains bin\\64bit\\obs64.exe).";
+        error = strings.err_layout;
         return UninstallOutcome::Failed;
     }
     if (is_obs_running()) {
-        error = L"OBS Studio is running. Close OBS Studio completely, then run the "
-                L"uninstaller again.";
+        error = strings.msg_obs_running;
         return UninstallOutcome::Failed;
     }
 
@@ -117,15 +144,14 @@ UninstallOutcome run_uninstall(const Options& options, std::wstring& error) {
             probe == ERROR_ACCESS_DENIED || hklm_uninstall_entry_exists();
         if (need_elevation) {
             if (options.no_relaunch) {
-                error = L"Administrator permissions are required to uninstall from:\n" +
-                        obs_dir;
+                error = format_template(strings.err_elevation, {obs_dir});
                 return UninstallOutcome::Failed;
             }
             std::wstring args = L"--yes --no-relaunch";
             if (options.silent) args += L" --silent";
+            args += language == Language::Persian ? L" --lang fa" : L" --lang en";
             if (!shell_execute_runas(self, args)) {
-                error = L"Administrator permission is required to uninstall from:\n" +
-                        obs_dir;
+                error = format_template(strings.err_elevation, {obs_dir});
                 return UninstallOutcome::Failed;
             }
             return UninstallOutcome::Relaunched;
@@ -136,51 +162,239 @@ UninstallOutcome run_uninstall(const Options& options, std::wstring& error) {
     for (const auto& file : installed_files(root)) {
         DWORD error_code = 0;
         if (!delete_file_checked(file.wstring(), error_code)) {
-            error = L"Cannot delete \"" + file.wstring() + L"\": " +
-                    format_win32_error(error_code) +
-                    L"\nClose OBS Studio and any program using the file, then try again.";
+            const std::wstring delete_error = format_template(
+                strings.err_cannot_delete,
+                {file.wstring(), format_win32_error(error_code)});
+            error = format_template(
+                strings.err_failed, {delete_error + L"\n" + strings.err_close_obs});
             return UninstallOutcome::Failed;
         }
+        delete_file_quiet(std::filesystem::path(file.wstring() + L".plc_tmp"));
+        delete_file_quiet(std::filesystem::path(file.wstring() + L".plc_bak"));
     }
 
     remove_empty_plugin_directories(root);
     delete_uninstall_registry_keys();
-    if (!schedule_self_delete(self_path)) {
-        error = L"The plugin was removed, but the uninstaller could not schedule its "
-                L"own removal. Delete UNINSTALL_PersianLiveCaption.exe manually.";
-        return UninstallOutcome::Failed;
-    }
     return UninstallOutcome::Success;
+}
+
+struct DialogState {
+    Language language = Language::English;
+    HICON icon_big = nullptr;
+    HICON icon_small = nullptr;
+    HICON icon_header = nullptr;
+    HFONT heading_font = nullptr;
+};
+
+void align_uninstaller_direction(HWND dialog, Language language) {
+    const bool rtl = language == Language::Persian;
+    for (const int id : {IDC_UNINSTALL_HEADING, IDC_UNINSTALL_SUBTITLE,
+                         IDC_UNINSTALL_BODY}) {
+        HWND control = GetDlgItem(dialog, id);
+        if (!control) continue;
+        LONG_PTR style = GetWindowLongPtrW(control, GWL_STYLE);
+        style &= ~static_cast<LONG_PTR>(SS_CENTER | SS_RIGHT);
+        style |= rtl ? SS_RIGHT : SS_LEFT;
+        SetWindowLongPtrW(control, GWL_STYLE, style);
+        InvalidateRect(control, nullptr, TRUE);
+    }
+
+    HWND icon = GetDlgItem(dialog, IDC_UNINSTALL_ICON);
+    HWND heading = GetDlgItem(dialog, IDC_UNINSTALL_HEADING);
+    HWND subtitle = GetDlgItem(dialog, IDC_UNINSTALL_SUBTITLE);
+    if (rtl) {
+        if (icon) {
+            RECT rect{266, 10, 290, 34};
+            MapDialogRect(dialog, &rect);
+            SetWindowPos(icon, nullptr, rect.left, rect.top,
+                         rect.right - rect.left, rect.bottom - rect.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        for (HWND control : {heading, subtitle}) {
+            if (!control) continue;
+            RECT rect{10, 10, 10 + 248, 26};
+            if (control == subtitle) rect = {10, 26, 10 + 248, 36};
+            MapDialogRect(dialog, &rect);
+            SetWindowPos(control, nullptr, rect.left, rect.top,
+                         rect.right - rect.left, rect.bottom - rect.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+    InvalidateRect(dialog, nullptr, TRUE);
+}
+
+INT_PTR CALLBACK uninstall_proc(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
+    auto* state =
+        reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, GWLP_USERDATA));
+    switch (message) {
+        case WM_INITDIALOG: {
+            state = reinterpret_cast<DialogState*>(lparam);
+            SetWindowLongPtrW(dialog, GWLP_USERDATA, lparam);
+            const HINSTANCE instance =
+                reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(dialog, GWLP_HINSTANCE));
+            const UninstallerStrings& strings = uninstaller_strings(state->language);
+
+            HDC screen_dc = GetDC(dialog);
+            const int dpi = GetDeviceCaps(screen_dc, LOGPIXELSY);
+            ReleaseDC(dialog, screen_dc);
+            state->heading_font = CreateFontW(
+                -MulDiv(10, dpi, 72), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+
+            state->icon_big = static_cast<HICON>(LoadImageW(
+                instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+            state->icon_small = static_cast<HICON>(LoadImageW(
+                instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+                LR_DEFAULTCOLOR));
+            state->icon_header = static_cast<HICON>(LoadImageW(
+                instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, 24, 24,
+                LR_DEFAULTCOLOR));
+            if (state->icon_big) {
+                SendMessageW(dialog, WM_SETICON, ICON_BIG,
+                             reinterpret_cast<LPARAM>(state->icon_big));
+            }
+            if (state->icon_small) {
+                SendMessageW(dialog, WM_SETICON, ICON_SMALL,
+                             reinterpret_cast<LPARAM>(state->icon_small));
+            }
+            if (state->icon_header) {
+                SendMessageW(GetDlgItem(dialog, IDC_UNINSTALL_ICON), STM_SETICON,
+                             reinterpret_cast<WPARAM>(state->icon_header), 0);
+            }
+            if (state->heading_font) {
+                SendMessageW(GetDlgItem(dialog, IDC_UNINSTALL_HEADING), WM_SETFONT,
+                             reinterpret_cast<WPARAM>(state->heading_font), TRUE);
+            }
+
+            SetWindowTextW(dialog, strings.window_title);
+            SetDlgItemTextW(dialog, IDC_UNINSTALL_HEADING, strings.heading);
+            SetDlgItemTextW(
+                dialog, IDC_UNINSTALL_SUBTITLE,
+                format_template(strings.subtitle, {PLC_VERSION_STRING}).c_str());
+            SetDlgItemTextW(dialog, IDC_UNINSTALL_BODY, strings.body);
+            SetDlgItemTextW(dialog, IDC_UNINSTALL_BUTTON, strings.btn_remove);
+            SetDlgItemTextW(dialog, IDCANCEL, strings.btn_cancel);
+            align_uninstaller_direction(dialog, state->language);
+            return TRUE;
+        }
+        case WM_PAINT: {
+            PAINTSTRUCT paint{};
+            HDC dc = BeginPaint(dialog, &paint);
+            RECT client{};
+            GetClientRect(dialog, &client);
+            FillRect(dc, &client, GetSysColorBrush(COLOR_3DFACE));
+            RECT header_rect{0, 0, 300, 42};
+            MapDialogRect(dialog, &header_rect);
+            RECT header{0, 0, client.right, header_rect.bottom};
+            FillRect(dc, &header, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+            EndPaint(dialog, &paint);
+            return TRUE;
+        }
+        case WM_CTLCOLORSTATIC: {
+            const int id = GetDlgCtrlID(reinterpret_cast<HWND>(lparam));
+            if (id == IDC_UNINSTALL_HEADING || id == IDC_UNINSTALL_SUBTITLE ||
+                id == IDC_UNINSTALL_ICON) {
+                SetBkMode(reinterpret_cast<HDC>(wparam), TRANSPARENT);
+                return reinterpret_cast<INT_PTR>(
+                    static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+            }
+            break;
+        }
+        case WM_COMMAND: {
+            const int id = LOWORD(wparam);
+            if (HIWORD(wparam) != BN_CLICKED) break;
+            if (id == IDC_UNINSTALL_BUTTON) {
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (id == IDCANCEL) {
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            break;
+        }
+        case WM_CLOSE:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        default:
+            break;
+    }
+    return FALSE;
+}
+
+bool show_confirm_dialog(HINSTANCE instance, Language language) {
+    DialogState state;
+    state.language = language;
+    const INT_PTR result =
+        DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_UNINSTALLER), nullptr,
+                        uninstall_proc, reinterpret_cast<LPARAM>(&state));
+    if (state.heading_font) DeleteObject(state.heading_font);
+    if (state.icon_big) DestroyIcon(state.icon_big);
+    if (state.icon_small) DestroyIcon(state.icon_small);
+    if (state.icon_header) DestroyIcon(state.icon_header);
+    return result == IDOK;
 }
 
 }  // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
     const Options options = parse_options();
+    const Language language =
+        options.has_language ? options.language : detect_system_language();
+    const UninstallerStrings& strings = uninstaller_strings(language);
 
-    if (!options.silent && !options.skip_confirm) {
-        const int answer = MessageBoxW(
-            nullptr,
-            L"Remove Persian Live Caption and its offline speech models from OBS Studio?",
-            kWindowTitle, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
-        if (answer != IDYES) return 0;
+    int exit_code = 0;
+    bool confirmed = options.silent || options.skip_confirm;
+    if (!confirmed) {
+        confirmed = show_confirm_dialog(instance, language);
     }
 
-    std::wstring error;
-    const UninstallOutcome outcome = run_uninstall(options, error);
-    if (outcome == UninstallOutcome::Success) {
+    if (confirmed) {
         if (!options.silent) {
-            MessageBoxW(nullptr,
-                        L"Persian Live Caption was uninstalled successfully.\n\n"
-                        L"Restart OBS Studio if it is open.",
-                        kWindowTitle, MB_OK | MB_ICONINFORMATION);
+            while (is_obs_running()) {
+                const int answer = MessageBoxW(nullptr, strings.msg_obs_running,
+                                               strings.window_title,
+                                               MB_RETRYCANCEL | MB_ICONWARNING);
+                if (answer != IDRETRY) {
+                    CoUninitialize();
+                    return 0;
+                }
+            }
         }
-        return 0;
-    }
-    if (outcome == UninstallOutcome::Relaunched) return 0;
 
-    if (!options.silent) {
-        MessageBoxW(nullptr, error.c_str(), kWindowTitle, MB_OK | MB_ICONERROR);
+        std::wstring error;
+        const UninstallOutcome outcome = run_uninstall(options, language, error);
+        if (outcome == UninstallOutcome::Success) {
+            if (!options.silent) {
+                MessageBoxW(nullptr, strings.msg_success, strings.window_title,
+                            MB_OK | MB_ICONINFORMATION);
+            }
+            const std::filesystem::path self(get_module_path(nullptr));
+            if (!schedule_self_delete(self)) {
+                exit_code = 1;
+                if (!options.silent) {
+                    const std::wstring message = format_template(
+                        strings.err_failed, {strings.err_self_delete});
+                    MessageBoxW(nullptr, message.c_str(), strings.window_title,
+                                MB_OK | MB_ICONERROR);
+                }
+            }
+        } else if (outcome == UninstallOutcome::Relaunched) {
+            exit_code = 0;
+        } else {
+            exit_code = 1;
+            if (!options.silent) {
+                MessageBoxW(nullptr, error.c_str(), strings.window_title,
+                            MB_OK | MB_ICONERROR);
+            }
+        }
     }
-    return 1;
+
+    CoUninitialize();
+    return exit_code;
 }

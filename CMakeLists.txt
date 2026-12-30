@@ -264,7 +264,13 @@ if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
     )
 
     set(PLC_RESOURCE_IDS "${CMAKE_CURRENT_SOURCE_DIR}/installer/resource_ids.h")
-    set(PLC_UNINSTALLER_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/installer/uninstaller.manifest")
+    set(PLC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/app.ico")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer/uninstaller.manifest"
+        "${PLC_INSTALLER_GENERATED_DIR}/uninstaller.manifest"
+        @ONLY
+    )
+    set(PLC_UNINSTALLER_MANIFEST "${PLC_INSTALLER_GENERATED_DIR}/uninstaller.manifest")
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/installer/uninstaller_resources.rc.in"
         "${PLC_INSTALLER_GENERATED_DIR}/uninstaller_resources.rc"
@@ -282,12 +288,17 @@ if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
         "${CMAKE_CURRENT_SOURCE_DIR}/installer"
         "${PLC_INSTALLER_GENERATED_DIR}"
     )
-    target_link_libraries(plc_uninstaller PRIVATE advapi32 shell32)
+    target_link_libraries(plc_uninstaller PRIVATE advapi32 shell32 ole32 comctl32 version)
     if(MSVC)
         target_link_options(plc_uninstaller PRIVATE /MANIFEST:NO)
     endif()
 
-    set(PLC_INSTALLER_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/installer/installer.manifest")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer/installer.manifest"
+        "${PLC_INSTALLER_GENERATED_DIR}/installer.manifest"
+        @ONLY
+    )
+    set(PLC_INSTALLER_MANIFEST "${PLC_INSTALLER_GENERATED_DIR}/installer.manifest")
     set(PLC_PAYLOAD_DLL "$<TARGET_FILE:PersianLiveCaption>")
     set(PLC_PAYLOAD_ASR "${PLC_MODEL_DIR}/en-fa.tzf")
     set(PLC_PAYLOAD_VAD "${PLC_MODEL_DIR}/silero_vad.onnx")
@@ -320,7 +331,8 @@ if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
         "${CMAKE_CURRENT_SOURCE_DIR}/installer"
         "${PLC_INSTALLER_GENERATED_DIR}"
     )
-    target_link_libraries(PersianLiveCaption-Setup PRIVATE advapi32 shell32 ole32)
+    target_link_libraries(PersianLiveCaption-Setup PRIVATE
+        advapi32 shell32 ole32 comctl32 version)
     add_dependencies(PersianLiveCaption-Setup PersianLiveCaption plc_uninstaller plc_models)
     if(MSVC)
         target_link_options(PersianLiveCaption-Setup PRIVATE /MANIFEST:NO)

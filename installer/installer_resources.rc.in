@@ -4,20 +4,85 @@
 #pragma code_page(65001)
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
-IDD_INSTALLER DIALOGEX 0, 0, 310, 132
+IDI_APP ICON "@PLC_ICON@"
+
+// ---------------------------------------------------------------------------
+// Wizard frame
+// ---------------------------------------------------------------------------
+IDD_WIZARD DIALOGEX 0, 0, 420, 252
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Persian Live Caption Setup"
 FONT 9, "Segoe UI"
 BEGIN
-    LTEXT           "OBS Studio folder:", -1, 12, 14, 286, 9
-    EDITTEXT        IDC_OBS_PATH, 12, 26, 238, 14, ES_AUTOHSCROLL
-    PUSHBUTTON      "Browse...", IDC_BROWSE, 256, 25, 42, 16
-    LTEXT           "Installs the plugin, offline models and an UNINSTALL file into OBS, and registers an entry in Apps & Features.", -1, 12, 48, 286, 20
-    LTEXT           "", IDC_STATUS, 12, 74, 286, 24, SS_LEFT | SS_SUNKEN
-    DEFPUSHBUTTON   "Install", IDC_INSTALL, 180, 106, 56, 16
-    PUSHBUTTON      "Cancel", IDCANCEL, 242, 106, 56, 16
+    CONTROL         "", IDC_HEADER_ICON, "STATIC", SS_ICON | WS_CHILD | WS_VISIBLE, 10, 9, 24, 24
+    LTEXT           "", IDC_HEADER_TITLE, 40, 8, 368, 16, SS_LEFT | SS_NOPREFIX
+    LTEXT           "", IDC_HEADER_SUBTITLE, 40, 24, 368, 12, SS_LEFT | SS_NOPREFIX
+    CONTROL         "", -1, "STATIC", SS_ETCHEDHORZ | WS_CHILD | WS_VISIBLE, 0, 44, 420, 1
+    CONTROL         "", -1, "STATIC", SS_ETCHEDHORZ | WS_CHILD | WS_VISIBLE, 0, 226, 420, 1
+    PUSHBUTTON      "< Back", IDC_BACK, 214, 233, 62, 15
+    DEFPUSHBUTTON   "Next >", IDC_NEXT, 282, 233, 62, 15
+    PUSHBUTTON      "Cancel", IDCANCEL, 350, 233, 58, 15
 END
 
+// ---------------------------------------------------------------------------
+// Wizard pages (child dialogs)
+// ---------------------------------------------------------------------------
+IDD_PAGE_WELCOME DIALOGEX 0, 0, 400, 174
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "", IDC_WELCOME_TEXT, 4, 4, 392, 136, SS_LEFT | SS_NOPREFIX
+    LTEXT           "Interface language:", IDC_LANG_LABEL, 4, 146, 84, 10
+    COMBOBOX        IDC_LANG_COMBO, 90, 142, 150, 70, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+END
+
+IDD_PAGE_LICENSE DIALOGEX 0, 0, 400, 174
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "", IDC_LICENSE_INTRO, 4, 4, 392, 42, SS_LEFT | SS_NOPREFIX
+    EDITTEXT        IDC_LICENSE_TEXT, 4, 46, 392, 90, ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL | WS_TABSTOP
+    AUTOCHECKBOX    "I accept the terms of the GPL-3.0-or-later license agreement and the third-party notices", IDC_ACCEPT_LICENSE, 4, 140, 392, 28, BS_MULTILINE | BS_TOP | WS_TABSTOP
+END
+
+IDD_PAGE_LOCATION DIALOGEX 0, 0, 400, 174
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "OBS Studio folder:", IDC_LOCATION_LABEL, 4, 4, 200, 10
+    EDITTEXT        IDC_OBS_PATH, 4, 16, 318, 14, ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Browse...", IDC_BROWSE, 328, 15, 68, 16
+    LTEXT           "", IDC_LOCATION_STATUS, 4, 38, 392, 74, SS_LEFT | SS_NOPREFIX
+    LTEXT           "", IDC_LOCATION_HINT, 4, 120, 392, 44, SS_LEFT | SS_NOPREFIX
+END
+
+IDD_PAGE_READY DIALOGEX 0, 0, 400, 174
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "", IDC_READY_SUMMARY, 4, 4, 392, 166, SS_LEFT | SS_NOPREFIX
+END
+
+IDD_PAGE_PROGRESS DIALOGEX 0, 0, 400, 174
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "", IDC_PROGRESS_STATUS, 4, 40, 392, 12, SS_LEFT | SS_NOPREFIX
+    CONTROL         "", IDC_PROGRESS_BAR, "msctls_progress32", WS_CHILD | WS_VISIBLE, 4, 60, 392, 12
+END
+
+IDD_PAGE_FINISH DIALOGEX 0, 0, 400, 174
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "", IDC_FINISH_HEADING, 4, 4, 392, 16, SS_LEFT | SS_NOPREFIX
+    LTEXT           "", IDC_FINISH_SUMMARY, 4, 24, 392, 104, SS_LEFT | SS_NOPREFIX
+    AUTOCHECKBOX    "Launch OBS Studio now", IDC_LAUNCH_OBS, 4, 140, 260, 12, BS_AUTOCHECKBOX | WS_TABSTOP
+END
+
+// ---------------------------------------------------------------------------
+// Embedded payloads
+// ---------------------------------------------------------------------------
 IDR_PAYLOAD_DLL RCDATA "@PLC_PAYLOAD_DLL@"
 IDR_PAYLOAD_ASR RCDATA "@PLC_PAYLOAD_ASR@"
 IDR_PAYLOAD_VAD RCDATA "@PLC_PAYLOAD_VAD@"
@@ -27,5 +92,37 @@ IDR_PAYLOAD_LOCALE_FA RCDATA "@PLC_PAYLOAD_LOCALE_FA@"
 IDR_PAYLOAD_MANIFEST RCDATA "@PLC_PAYLOAD_MANIFEST@"
 IDR_PAYLOAD_LICENSE RCDATA "@PLC_PAYLOAD_LICENSE@"
 IDR_PAYLOAD_NOTICES RCDATA "@PLC_PAYLOAD_NOTICES@"
+
+// ---------------------------------------------------------------------------
+// Version information and application manifest
+// ---------------------------------------------------------------------------
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "PersianLiveCaption"
+            VALUE "FileDescription", "Persian Live Caption Setup"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "PersianLiveCaption-Setup"
+            VALUE "LegalCopyright", "Copyright (C) 2026 PersianLiveCaption contributors. GPL-3.0-or-later."
+            VALUE "OriginalFilename", "PersianLiveCaption-Setup.exe"
+            VALUE "ProductName", "Persian Live Caption for OBS"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
 
 1 24 "@PLC_INSTALLER_MANIFEST@"

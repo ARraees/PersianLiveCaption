@@ -12,12 +12,17 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 
 #include <windows.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
+#include <winver.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cwchar>
 #include <filesystem>
 #include <string>
@@ -30,6 +35,139 @@ inline constexpr const wchar_t* kUninstallSubKey =
     L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PersianLiveCaption";
 inline constexpr const wchar_t* kUninstallerFileName = L"UNINSTALL_PersianLiveCaption.exe";
 inline constexpr const wchar_t* kDisplayName = L"Persian Live Caption for OBS";
+inline constexpr const wchar_t* kProjectUrl =
+    L"https://github.com/ARraees/PersianLiveCaption";
+inline constexpr unsigned kMinObsVersionMajor = 32;
+inline constexpr unsigned kMinObsVersionMinor = 1;
+inline constexpr unsigned kMinObsVersionPatch = 2;
+
+struct FileVersion {
+    unsigned major = 0;
+    unsigned minor = 0;
+    unsigned patch = 0;
+    unsigned build = 0;
+};
+
+inline std::wstring format_file_version(const FileVersion& version) {
+    std::wstring text = std::to_wstring(version.major) + L"." +
+                        std::to_wstring(version.minor) + L"." +
+                        std::to_wstring(version.patch);
+    if (version.build != 0) {
+        text += L"." + std::to_wstring(version.build);
+    }
+    return text;
+}
+
+inline bool read_file_version(const std::filesystem::path& path, FileVersion& out) {
+    DWORD ignored = 0;
+    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &ignored);
+    if (size == 0) return false;
+    std::vector<BYTE> data(size);
+    if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data())) return false;
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT length = 0;
+    if (!VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) ||
+        !info) {
+        return false;
+    }
+    out.major = HIWORD(info->dwFileVersionMS);
+    out.minor = LOWORD(info->dwFileVersionMS);
+    out.patch = HIWORD(info->dwFileVersionLS);
+    out.build = LOWORD(info->dwFileVersionLS);
+    return true;
+}
+
+inline bool version_at_least(const FileVersion& version, unsigned major,
+                             unsigned minor, unsigned patch) {
+    if (version.major != major) return version.major > major;
+    if (version.minor != minor) return version.minor > minor;
+    return version.patch >= patch;
+}
+
+inline bool version_less(const FileVersion& a, const FileVersion& b) {
+    if (a.major != b.major) return a.major < b.major;
+    if (a.minor != b.minor) return a.minor < b.minor;
+    if (a.patch != b.patch) return a.patch < b.patch;
+    return a.build < b.build;
+}
+
+inline bool parse_version_text(const std::wstring& text, FileVersion& out) {
+    FileVersion parsed;
+    int fields = 0;
+    const wchar_t* cursor = text.c_str();
+    unsigned* targets[4] = {&parsed.major, &parsed.minor, &parsed.patch, &parsed.build};
+    while (fields < 4 && *cursor != L'\0') {
+        wchar_t* end = nullptr;
+        const unsigned long value = std::wcstoul(cursor, &end, 10);
+        if (end == cursor) break;
+        *targets[fields++] = static_cast<unsigned>(value);
+        cursor = end;
+        if (*cursor == L'.') ++cursor;
+        else break;
+    }
+    if (fields < 2) return false;
+    out = parsed;
+    return true;
+}
+
+inline std::wstring read_registry_string(HKEY root, const wchar_t* subkey,
+                                         const wchar_t* value_name, REGSAM view) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, subkey, 0, KEY_READ | view, &key) != ERROR_SUCCESS) {
+        return {};
+    }
+    DWORD type = 0;
+    DWORD size = 0;
+    if (RegQueryValueExW(key, value_name, nullptr, &type, nullptr, &size) !=
+            ERROR_SUCCESS ||
+        (type != REG_SZ && type != REG_EXPAND_SZ) || size == 0) {
+        RegCloseKey(key);
+        return {};
+    }
+    std::vector<wchar_t> buffer(size / sizeof(wchar_t) + 1, L'\0');
+    if (RegQueryValueExW(key, value_name, nullptr, &type,
+                         reinterpret_cast<BYTE*>(buffer.data()), &size) != ERROR_SUCCESS) {
+        RegCloseKey(key);
+        return {};
+    }
+    RegCloseKey(key);
+    return std::wstring(buffer.data());
+}
+
+inline std::filesystem::path plugin_dll_path(const std::filesystem::path& obs_dir);
+
+inline std::wstring installed_plugin_version(const std::filesystem::path& obs_dir) {
+    FileVersion version;
+    if (read_file_version(plugin_dll_path(obs_dir), version)) {
+        return format_file_version(version);
+    }
+    const HKEY roots[] = {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER};
+    const REGSAM views[] = {KEY_WOW64_64KEY, 0};
+    for (const HKEY root : roots) {
+        for (const REGSAM view : views) {
+            const std::wstring value = read_registry_string(
+                root, kUninstallSubKey, L"DisplayVersion", view);
+            if (!value.empty()) return value;
+        }
+    }
+    return {};
+}
+
+inline bool registry_uninstall_entry_exists() {
+    const HKEY roots[] = {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER};
+    const REGSAM views[] = {KEY_WOW64_64KEY, 0};
+    for (const HKEY root : roots) {
+        for (const REGSAM view : views) {
+            HKEY key = nullptr;
+            if (RegOpenKeyExW(root, kUninstallSubKey, 0, KEY_READ | view, &key) ==
+                ERROR_SUCCESS) {
+                RegCloseKey(key);
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 inline std::wstring format_win32_error(DWORD code) {
     wchar_t* buffer = nullptr;
