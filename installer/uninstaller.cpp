@@ -46,9 +46,25 @@ bool hklm_uninstall_entry_exists() {
 
 void remove_empty_plugin_directories(const std::filesystem::path& obs_dir) {
     std::error_code ec;
+    std::filesystem::remove(locale_dir(obs_dir), ec);
+    ec.clear();
     std::filesystem::remove(models_dir(obs_dir), ec);
     ec.clear();
     std::filesystem::remove(plugin_data_dir(obs_dir), ec);
+}
+
+std::vector<std::filesystem::path> installed_files(const std::filesystem::path& obs_dir) {
+    return {
+        plugin_dll_path(obs_dir),
+        models_dir(obs_dir) / L"en-fa.tzf",
+        models_dir(obs_dir) / L"silero_vad.onnx",
+        locale_path(obs_dir, L"en-US.ini"),
+        locale_path(obs_dir, L"fa-IR.ini"),
+        locale_path(obs_dir, L"fa.ini"),
+        manifest_path(obs_dir),
+        license_path(obs_dir),
+        notices_path(obs_dir),
+    };
 }
 
 // The running executable cannot delete itself on Windows, so a hidden cmd.exe
@@ -117,8 +133,7 @@ UninstallOutcome run_uninstall(const Options& options, std::wstring& error) {
     }
 
     const std::filesystem::path root(obs_dir);
-    for (const auto& file :
-         {plugin_dll_path(root), asr_model_path(root), vad_model_path(root)}) {
+    for (const auto& file : installed_files(root)) {
         DWORD error_code = 0;
         if (!delete_file_checked(file.wstring(), error_code)) {
             error = L"Cannot delete \"" + file.wstring() + L"\": " +

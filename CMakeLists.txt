@@ -234,6 +234,12 @@ if(PLC_BUILD_OBS_PLUGIN)
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     "${PLC_PLUGIN_GENERATED_DIR}/manifest.json"
                     "${PLC_DIST_DATA_DIR}/manifest.json"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+                    "${PLC_DIST_DATA_DIR}/LICENSE"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
+                    "${PLC_DIST_DATA_DIR}/THIRD_PARTY_NOTICES.txt"
             COMMENT "Staging PersianLiveCaption plugin into build/dist"
             VERBATIM
         )
@@ -286,6 +292,11 @@ if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
     set(PLC_PAYLOAD_ASR "${PLC_MODEL_DIR}/en-fa.tzf")
     set(PLC_PAYLOAD_VAD "${PLC_MODEL_DIR}/silero_vad.onnx")
     set(PLC_PAYLOAD_UNINSTALL "$<TARGET_FILE:plc_uninstaller>")
+    set(PLC_PAYLOAD_LOCALE_EN "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/en-US.ini")
+    set(PLC_PAYLOAD_LOCALE_FA "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/fa-IR.ini")
+    set(PLC_PAYLOAD_MANIFEST "${PLC_PLUGIN_GENERATED_DIR}/manifest.json")
+    set(PLC_PAYLOAD_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+    set(PLC_PAYLOAD_NOTICES "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt")
     configure_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/installer/installer_resources.rc.in"
         "${PLC_INSTALLER_GENERATED_DIR}/installer_resources.configured.rc"

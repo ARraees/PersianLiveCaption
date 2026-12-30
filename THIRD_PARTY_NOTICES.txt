@@ -1,0 +1,43 @@
+Persian Live Caption for OBS
+Copyright (C) 2026 PersianLiveCaption contributors
+License: GNU General Public License v3.0 or later (GPL-3.0-or-later).
+The full license text is provided in the LICENSE file next to this notice.
+
+This application links against and redistributes the following third-party
+components:
+
+1. TinyASR (including its model files)
+   Project: https://github.com/dkaraush/tinyasr
+   License: GNU General Public License v3.0 or later (GPL-3.0-or-later),
+            with the additional permission reproduced below.
+   Files: en-fa.tzf (speech recognition model for Persian/English) and
+          silero_vad.onnx (voice activity detection model).
+
+   Additional permission under GNU GPL version 3 section 7:
+
+   If you convey tinyasr (including its model files), or a covered work based
+   on it, through an app store or similar digital distribution platform, the
+   tinyasr copyright holders grant you additional permission to do so even if
+   the platform's terms or technical measures conflict with the GPL. This
+   applies only if you comply with the GPL in all other respects, including
+   providing the Corresponding Source and license text to recipients, and
+   impose no further restrictions beyond those the platform requires.
+
+   TinyASR models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0):
+   https://huggingface.co/datasets/espnet/yodas3
+
+2. Silero VAD
+   Project: https://github.com/snakers4/silero-vad
+   License: MIT License (the model is redistributed as part of the TinyASR
+            model package).
+
+3. OBS Studio (runtime host, not bundled with this installer)
+   Project: https://obsproject.com
+   License: GNU General Public License v2.0 or later (libobs is linked
+            dynamically at runtime from the user's OBS Studio installation).
+
+Source code for Persian Live Caption is available at:
+https://github.com/ARraees/PersianLiveCaption
+
+Source code for TinyASR is available at:
+https://github.com/dkaraush/tinyasr

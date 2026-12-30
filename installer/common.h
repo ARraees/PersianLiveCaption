@@ -135,6 +135,27 @@ inline std::filesystem::path vad_model_path(const std::filesystem::path& obs_dir
     return models_dir(obs_dir) / L"silero_vad.onnx";
 }
 
+inline std::filesystem::path locale_dir(const std::filesystem::path& obs_dir) {
+    return plugin_data_dir(obs_dir) / L"locale";
+}
+
+inline std::filesystem::path locale_path(const std::filesystem::path& obs_dir,
+                                         const wchar_t* file_name) {
+    return locale_dir(obs_dir) / file_name;
+}
+
+inline std::filesystem::path manifest_path(const std::filesystem::path& obs_dir) {
+    return plugin_data_dir(obs_dir) / L"manifest.json";
+}
+
+inline std::filesystem::path license_path(const std::filesystem::path& obs_dir) {
+    return plugin_data_dir(obs_dir) / L"LICENSE";
+}
+
+inline std::filesystem::path notices_path(const std::filesystem::path& obs_dir) {
+    return plugin_data_dir(obs_dir) / L"THIRD_PARTY_NOTICES.txt";
+}
+
 inline std::filesystem::path uninstaller_path(const std::filesystem::path& obs_dir) {
     return obs_dir / kUninstallerFileName;
 }

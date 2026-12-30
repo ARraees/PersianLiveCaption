@@ -185,7 +185,8 @@ bool install_plugin(HMODULE module, const std::wstring& raw_obs_dir,
     const std::filesystem::path uninstaller = uninstaller_path(root);
 
     if (!ensure_directory(dll.parent_path(), error) ||
-        !ensure_directory(asr.parent_path(), error)) {
+        !ensure_directory(asr.parent_path(), error) ||
+        !ensure_directory(locale_dir(root), error)) {
         return false;
     }
 
@@ -200,6 +201,30 @@ bool install_plugin(HMODULE module, const std::wstring& raw_obs_dir,
     }
     if (!write_resource_to_file(module, IDR_PAYLOAD_UNINSTALL, uninstaller.wstring(),
                                 error)) {
+        return false;
+    }
+    if (!write_resource_to_file(module, IDR_PAYLOAD_LOCALE_EN,
+                                locale_path(root, L"en-US.ini").wstring(), error)) {
+        return false;
+    }
+    if (!write_resource_to_file(module, IDR_PAYLOAD_LOCALE_FA,
+                                locale_path(root, L"fa-IR.ini").wstring(), error)) {
+        return false;
+    }
+    if (!write_resource_to_file(module, IDR_PAYLOAD_LOCALE_FA,
+                                locale_path(root, L"fa.ini").wstring(), error)) {
+        return false;
+    }
+    if (!write_resource_to_file(module, IDR_PAYLOAD_MANIFEST,
+                                manifest_path(root).wstring(), error)) {
+        return false;
+    }
+    if (!write_resource_to_file(module, IDR_PAYLOAD_LICENSE,
+                                license_path(root).wstring(), error)) {
+        return false;
+    }
+    if (!write_resource_to_file(module, IDR_PAYLOAD_NOTICES,
+                                notices_path(root).wstring(), error)) {
         return false;
     }
     if (!register_uninstall_entry(root, uninstaller, error)) {
