@@ -33,6 +33,7 @@ constexpr const char* kAudioSourceKey = "audio_source";
 constexpr const char* kTextSourceKey = "text_source";
 constexpr const char* kTxtPathKey = "txt_path";
 constexpr const char* kMaxWordsKey = "max_words";
+constexpr const char* kAutoStartKey = "auto_start";
 
 constexpr long long kDefaultMaxWords = 10;
 constexpr long long kMaxWordsLimit = 500;  // upper bound for the UI spin box
@@ -43,8 +44,26 @@ constexpr const char* kVadModelRelative = "models/silero_vad.onnx";
 constexpr size_t kChunkSamples16k = 1600;  // 100 ms at 16 kHz
 constexpr size_t kMaxQueueSeconds = 2;     // bounded queue: about 2 s of audio
 
+constexpr uint64_t kAutoStartTimeoutMs = 8000;
+constexpr uint64_t kAutoStartRetryMs = 200;
+
 struct Session;
 struct PlcSource;
+
+std::string tr(const char* key) {
+    return std::string(obs_module_text(key));
+}
+
+uint64_t nowMs() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
+
+std::string errorStatus(const std::string& message) {
+    return tr("Status.ErrorPrefix") + ": " + message;
+}
 
 // ---------------------------------------------------------------------------
 // UI-thread task dispatch (OBS_TASK_UI)
@@ -134,18 +153,34 @@ struct PlcSource {
     uint64_t next_session_id = 1;
 
     std::mutex status_mutex;
-    std::string status = "Stopped";
+    std::string status;
     bool status_error = false;
+
+    obs_hotkey_id hotkey_start = OBS_INVALID_HOTKEY_ID;
+    obs_hotkey_id hotkey_stop = OBS_INVALID_HOTKEY_ID;
+
+    // Auto-start retries briefly so the audio and subtitle sources have been
+    // created by OBS's scene collection loader before the first attempt.
+    std::atomic<bool> auto_start_pending{false};
+    std::atomic<bool> auto_start_in_flight{false};
+    std::atomic<uint64_t> auto_start_next_ms{0};
+    uint64_t auto_start_deadline_ms = 0;
+    std::atomic<bool> auto_start_tick_registered{false};
+
+    // Reloading the properties view must happen after a button callback has
+    // returned; the tick callback defers it to a fresh UI task.
+    std::atomic<bool> reload_pending{false};
+    std::atomic<bool> reload_tick_registered{false};
 };
 
 std::string statusText(PlcSource* self, bool& is_error) {
     if (!self) {
         is_error = false;
-        return "Stopped";
+        return tr("Status.Stopped");
     }
     std::lock_guard<std::mutex> lock(self->status_mutex);
     is_error = self->status_error;
-    return self->status;
+    return self->status.empty() ? tr("Status.Stopped") : self->status;
 }
 
 void setStatusLocal(PlcSource* self, const std::string& status, bool is_error) {
@@ -172,6 +207,13 @@ void setStatusFromWorker(PlcSource* self, const std::string& status, bool is_err
 void applyStatusToProperties(obs_properties_t* props, PlcSource* self) {
     if (!props) return;
     const bool running = self && self->session != nullptr;
+    for (const char* key :
+         {kAudioSourceKey, kTextSourceKey, "create_text_source", kMaxWordsKey, kTxtPathKey,
+          kAutoStartKey}) {
+        if (obs_property_t* p = obs_properties_get(props, key)) {
+            obs_property_set_enabled(p, !running);
+        }
+    }
     if (obs_property_t* start_button = obs_properties_get(props, "start")) {
         obs_property_set_enabled(start_button, !running);
     }
@@ -242,13 +284,14 @@ long long readMaxWords(obs_data_t* settings);
 void reportWorkerError(PlcSource* owner, Session* session, const std::string& message) {
     if (!owner || !session) return;
     blog(LOG_WARNING, "[PersianLiveCaption] %s", message.c_str());
-    setStatusFromWorker(owner, "Error: " + message, true);
+    const std::string status = errorStatus(message);
+    setStatusFromWorker(owner, status, true);
 
     const uint64_t session_id = session->id;
-    const std::string msg = message;
-    postUiTask(owner->source, [owner, session_id, msg]() {
+    const std::string msg_status = status;
+    postUiTask(owner->source, [owner, session_id, msg_status]() {
         if (owner->session && owner->session->id == session_id) {
-            stopSession(owner, "Error: " + msg, true);
+            stopSession(owner, msg_status, true);
         }
         // This task runs outside of any property widget callback, so a
         // properties refresh is safe here.
@@ -268,15 +311,15 @@ void runWorker(Session* session, PlcSource* owner) {
 
         TinyAsrRecognizer recognizer;
         if (!recognizer.loadModels(session->asr_model_path, session->vad_model_path, error)) {
-            reportWorkerError(owner, session, "Failed to load TinyASR models: " + error);
+            reportWorkerError(owner, session, tr("Error.ModelsLoad") + ": " + error);
             return;
         }
         if (!recognizer.start("fa", error)) {
-            reportWorkerError(owner, session, "Failed to start Persian recognition: " + error);
+            reportWorkerError(owner, session, tr("Error.StartRecognition") + ": " + error);
             return;
         }
 
-        setStatusFromWorker(owner, "Running (Persian)", false);
+        setStatusFromWorker(owner, tr("Status.Running"), false);
 
         StreamingResampler resampler;
         resampler.configure(session->source_rate, 16000);
@@ -330,6 +373,16 @@ void runWorker(Session* session, PlcSource* owner) {
 
         bool fatal = false;
         while (!session->stop_requested.load(std::memory_order_acquire)) {
+            if (session->audio_source && obs_source_removed(session->audio_source)) {
+                error = tr("Error.AudioSourceRemoved");
+                fatal = true;
+                break;
+            }
+            if (session->text_source && obs_source_removed(session->text_source)) {
+                error = tr("Error.TextSourceRemoved");
+                fatal = true;
+                break;
+            }
             if (!processAvailable()) {
                 fatal = true;
                 break;
@@ -355,7 +408,8 @@ void runWorker(Session* session, PlcSource* owner) {
         }
 
         if (fatal) {
-            reportWorkerError(owner, session, error.empty() ? "Recognition failed" : error);
+            reportWorkerError(owner, session,
+                              error.empty() ? tr("Error.RecognitionFailed") : error);
         } else {
             recognizer.stop();
             const uint64_t dropped = session->ring.droppedSamples();
@@ -367,9 +421,9 @@ void runWorker(Session* session, PlcSource* owner) {
         }
         writer.close();
     } catch (const std::exception& e) {
-        reportWorkerError(owner, session, std::string("Worker exception: ") + e.what());
+        reportWorkerError(owner, session, tr("Error.WorkerException") + ": " + e.what());
     } catch (...) {
-        reportWorkerError(owner, session, "Worker exception");
+        reportWorkerError(owner, session, tr("Error.WorkerException"));
     }
 }
 
@@ -428,17 +482,17 @@ void stopSession(PlcSource* self, const std::string& status_after, bool is_error
 
 bool startSession(PlcSource* self, std::string& error) {
     if (!self || !self->source) {
-        error = "Source is not initialized";
+        error = tr("Error.SourceNotInitialized");
         return false;
     }
     if (self->session) {
-        error = "Recognition is already running";
+        error = tr("Error.AlreadyRunning");
         return false;
     }
 
     obs_data_t* settings = obs_source_get_settings(self->source);
     if (!settings) {
-        error = "Cannot read source settings";
+        error = tr("Error.ReadSettings");
         return false;
     }
     const std::string audio_name = obs_data_get_string(settings, kAudioSourceKey);
@@ -448,45 +502,45 @@ bool startSession(PlcSource* self, std::string& error) {
     obs_data_release(settings);
 
     if (audio_name.empty()) {
-        error = "Select an audio source";
+        error = tr("Error.AudioSourceRequired");
         return false;
     }
     if (text_name.empty()) {
-        error = "Select a Text (GDI+) source for subtitles";
+        error = tr("Error.TextSourceRequired");
         return false;
     }
     if (txt_path.empty()) {
-        error = "Select an output TXT file";
+        error = tr("Error.TxtPathRequired");
         return false;
     }
 
     obs_source_t* audio_source = obs_get_source_by_name(audio_name.c_str());
     if (!audio_source) {
-        error = "Audio source not found: " + audio_name;
+        error = tr("Error.AudioSourceNotFound") + ": " + audio_name;
         return false;
     }
     if (audio_source == self->source) {
         obs_source_release(audio_source);
-        error = "The Persian Live Caption source cannot capture itself";
+        error = tr("Error.SelfCapture");
         return false;
     }
     if ((obs_source_get_output_flags(audio_source) & OBS_SOURCE_AUDIO) == 0) {
         obs_source_release(audio_source);
-        error = "Selected source does not provide audio: " + audio_name;
+        error = tr("Error.NotAudioSource") + ": " + audio_name;
         return false;
     }
 
     obs_source_t* text_source = obs_get_source_by_name(text_name.c_str());
     if (!text_source) {
         obs_source_release(audio_source);
-        error = "Subtitle text source not found: " + text_name;
+        error = tr("Error.TextSourceNotFound") + ": " + text_name;
         return false;
     }
     const char* uid = obs_source_get_unversioned_id(text_source);
     if (!uid || std::strcmp(uid, "text_gdiplus") != 0) {
         obs_source_release(text_source);
         obs_source_release(audio_source);
-        error = "Subtitle source must be an OBS Text (GDI+) source";
+        error = tr("Error.NotTextSource");
         return false;
     }
 
@@ -494,14 +548,14 @@ bool startSession(PlcSource* self, std::string& error) {
     if (!obs_get_audio_info(&audio_info) || audio_info.samples_per_sec == 0) {
         obs_source_release(text_source);
         obs_source_release(audio_source);
-        error = "OBS audio is not initialized";
+        error = tr("Error.AudioNotInitialized");
         return false;
     }
     const uint32_t channels = speakerChannels(audio_info.speakers);
     if (channels == 0 || channels > MAX_AUDIO_CHANNELS) {
         obs_source_release(text_source);
         obs_source_release(audio_source);
-        error = "Unsupported OBS audio channel layout";
+        error = tr("Error.UnsupportedChannels");
         return false;
     }
 
@@ -509,8 +563,8 @@ bool startSession(PlcSource* self, std::string& error) {
     if (!asr_file) {
         obs_source_release(text_source);
         obs_source_release(audio_source);
-        error = std::string("Model file not found: ") + kAsrModelRelative +
-                " (expected in the plugin data directory)";
+        error = tr("Error.ModelNotFound") + ": " + kAsrModelRelative + " (" +
+                tr("Error.ModelExpectedInData") + ")";
         return false;
     }
     const std::string asr_path = asr_file;
@@ -520,8 +574,8 @@ bool startSession(PlcSource* self, std::string& error) {
     if (!vad_file) {
         obs_source_release(text_source);
         obs_source_release(audio_source);
-        error = std::string("Model file not found: ") + kVadModelRelative +
-                " (expected in the plugin data directory)";
+        error = tr("Error.ModelNotFound") + ": " + kVadModelRelative + " (" +
+                tr("Error.ModelExpectedInData") + ")";
         return false;
     }
     const std::string vad_path = vad_file;
@@ -549,7 +603,7 @@ bool startSession(PlcSource* self, std::string& error) {
 
     // Set the status before the worker starts so its later updates ("Running",
     // or a load error) cannot be overwritten by this thread.
-    setStatusLocal(self, "Starting...", false);
+    setStatusLocal(self, tr("Status.Starting"), false);
 
     obs_source_add_audio_capture_callback(session->audio_source, &audioCaptureCallback,
                                           session.get());
@@ -558,7 +612,7 @@ bool startSession(PlcSource* self, std::string& error) {
     } catch (const std::exception& e) {
         obs_source_remove_audio_capture_callback(session->audio_source, &audioCaptureCallback,
                                                  session.get());
-        error = std::string("Cannot start speech worker thread: ") + e.what();
+        error = tr("Error.WorkerStart") + ": " + e.what();
         return false;
     }
 
@@ -571,21 +625,7 @@ bool startSession(PlcSource* self, std::string& error) {
 // ---------------------------------------------------------------------------
 
 const char* sourceName(void* /*type_data*/) {
-    return "Persian Live Caption";
-}
-
-void* sourceCreate(obs_data_t* /*settings*/, obs_source_t* source) {
-    auto* self = new PlcSource();
-    self->source = source;
-    return self;
-}
-
-void sourceDestroy(void* data) {
-    auto* self = static_cast<PlcSource*>(data);
-    if (!self) return;
-    // Stopping on the UI/destroy thread: detach, flush, join, release.
-    stopSession(self, "Stopped", false);
-    delete self;
+    return obs_module_text("Source.Name");
 }
 
 long long readMaxWords(obs_data_t* settings) {
@@ -602,6 +642,7 @@ void sourceDefaults(obs_data_t* settings) {
     obs_data_set_default_string(settings, kAudioSourceKey, "");
     obs_data_set_default_string(settings, kTextSourceKey, "");
     obs_data_set_default_int(settings, kMaxWordsKey, kDefaultMaxWords);
+    obs_data_set_default_bool(settings, kAutoStartKey, false);
     const std::string path = defaultTxtPath();
     obs_data_set_default_string(settings, kTxtPathKey, path.c_str());
 }
@@ -610,14 +651,14 @@ bool onStartClicked(obs_properties_t* props, obs_property_t* /*property*/, void*
     auto* self = static_cast<PlcSource*>(data);
     if (!self) return false;
     if (self->session) {
-        setStatusLocal(self, "Already running", false);
+        setStatusLocal(self, tr("Status.AlreadyRunning"), false);
         applyStatusToProperties(props, self);
         return true;
     }
     std::string error;
     if (!startSession(self, error)) {
         blog(LOG_WARNING, "[PersianLiveCaption] cannot start: %s", error.c_str());
-        setStatusLocal(self, "Error: " + error, true);
+        setStatusLocal(self, errorStatus(error), true);
     }
     applyStatusToProperties(props, self);
     return true;
@@ -627,11 +668,11 @@ bool onStopClicked(obs_properties_t* props, obs_property_t* /*property*/, void* 
     auto* self = static_cast<PlcSource*>(data);
     if (!self) return false;
     if (!self->session) {
-        setStatusLocal(self, "Not running", false);
+        setStatusLocal(self, tr("Status.NotRunning"), false);
         applyStatusToProperties(props, self);
         return true;
     }
-    stopSession(self, "Stopped", false);
+    stopSession(self, tr("Status.Stopped"), false);
     applyStatusToProperties(props, self);
     return true;
 }
@@ -677,54 +718,313 @@ void addSourceList(obs_properties_t* props, const char* key, const char* label, 
     }
 }
 
+void deferredReloadTick(void* param, float seconds);
+bool onCreateSubtitleClicked(obs_properties_t* props, obs_property_t* property, void* data);
+
 obs_properties_t* sourceProperties(void* data) {
     auto* self = static_cast<PlcSource*>(data);
     obs_properties_t* props = obs_properties_create();
 
-    addSourceList(props, kAudioSourceKey, "Audio Source (captured)", true,
+    obs_properties_t* audio_group = obs_properties_create();
+    addSourceList(audio_group, kAudioSourceKey, obs_module_text("Prop.AudioSource"), true,
                   self ? self->source : nullptr);
-    addSourceList(props, kTextSourceKey, "Subtitle Text Source (Text GDI+)", false,
+    obs_properties_add_bool(audio_group, kAutoStartKey, obs_module_text("Prop.AutoStart"));
+    obs_properties_add_group(props, "group_audio", obs_module_text("Group.Audio"),
+                             OBS_GROUP_NORMAL, audio_group);
+
+    obs_properties_t* subtitle_group = obs_properties_create();
+    addSourceList(subtitle_group, kTextSourceKey, obs_module_text("Prop.TextSource"), false,
                   self ? self->source : nullptr);
+    obs_property_t* create_button = obs_properties_add_button2(
+        subtitle_group, "create_text_source", obs_module_text("Prop.CreateTextSource"),
+        &onCreateSubtitleClicked, self);
+    if (create_button) {
+        obs_property_set_long_description(
+            create_button, obs_module_text("Prop.CreateTextSource.LongDesc"));
+    }
 
     obs_data_t* settings = self && self->source ? obs_source_get_settings(self->source) : nullptr;
     if (settings) readMaxWords(settings);
     obs_property_t* max_words = obs_properties_add_int(
-        props, kMaxWordsKey, "Max Words in Subtitle Source (0 = unlimited)", 0,
+        subtitle_group, kMaxWordsKey, obs_module_text("Prop.MaxWords"), 0,
         static_cast<int>(kMaxWordsLimit), 1);
     if (max_words) {
-        obs_property_set_long_description(
-            max_words,
-            "Maximum words shown in the subtitle source. When the page reaches this "
-            "count, the next words clear the source and start a new page. "
-            "The TXT file always keeps the full committed text.");
+        obs_property_set_long_description(max_words, obs_module_text("Prop.MaxWords.LongDesc"));
     }
+    obs_properties_add_group(props, "group_subtitle", obs_module_text("Group.Subtitle"),
+                             OBS_GROUP_NORMAL, subtitle_group);
 
+    obs_properties_t* output_group = obs_properties_create();
     const char* current_path = settings ? obs_data_get_string(settings, kTxtPathKey) : "";
     const std::string default_path = defaultTxtPath();
-    obs_properties_add_path(props, kTxtPathKey, "Output TXT File (UTF-8, committed text)",
-                            OBS_PATH_FILE_SAVE, "Text Files (*.txt);;All Files (*.*)",
+    obs_properties_add_path(output_group, kTxtPathKey, obs_module_text("Prop.TxtPath"),
+                            OBS_PATH_FILE_SAVE, obs_module_text("Prop.TxtFilter"),
                             (current_path && *current_path) ? current_path : default_path.c_str());
+    obs_properties_add_group(props, "group_output", obs_module_text("Group.Output"),
+                             OBS_GROUP_NORMAL, output_group);
     if (settings) obs_data_release(settings);
 
-    obs_property_t* start_button = obs_properties_add_button2(
-        props, "start", "Start Recognition", &onStartClicked, self);
-    obs_property_t* stop_button =
-        obs_properties_add_button2(props, "stop", "Stop Recognition", &onStopClicked, self);
-
-    const bool running = self && self->session != nullptr;
-    if (start_button) obs_property_set_enabled(start_button, !running);
-    if (stop_button) obs_property_set_enabled(stop_button, running);
-
+    obs_properties_t* controls_group = obs_properties_create();
     bool is_error = false;
     const std::string status = statusText(self, is_error);
     obs_property_t* status_property =
-        obs_properties_add_text(props, "status", status.c_str(), OBS_TEXT_INFO);
+        obs_properties_add_text(controls_group, "status", status.c_str(), OBS_TEXT_INFO);
     if (status_property) {
         obs_property_text_set_info_type(status_property,
                                         is_error ? OBS_TEXT_INFO_ERROR : OBS_TEXT_INFO_NORMAL);
     }
+    obs_properties_add_button2(controls_group, "start", obs_module_text("Prop.Start"),
+                               &onStartClicked, self);
+    obs_properties_add_button2(controls_group, "stop", obs_module_text("Prop.Stop"),
+                               &onStopClicked, self);
+    obs_properties_add_group(props, "group_controls", obs_module_text("Group.Controls"),
+                             OBS_GROUP_NORMAL, controls_group);
 
+    applyStatusToProperties(props, self);
     return props;
+}
+
+// ---------------------------------------------------------------------------
+// Subtitle source creation, hotkeys and auto-start
+// ---------------------------------------------------------------------------
+
+std::string uniqueSourceName(const std::string& base) {
+    for (int i = 1; i < 10000; ++i) {
+        const std::string candidate = (i == 1) ? base : base + " " + std::to_string(i);
+        obs_source_t* existing = obs_get_source_by_name(candidate.c_str());
+        if (!existing) return candidate;
+        obs_source_release(existing);
+    }
+    return base;
+}
+
+bool createSubtitleSource(PlcSource* self, std::string& created_name, std::string& error) {
+    if (!self || !self->source) {
+        error = tr("Error.SourceNotInitialized");
+        return false;
+    }
+
+    HMODULE frontend = GetModuleHandleW(L"obs-frontend-api.dll");
+    if (!frontend) {
+        error = tr("Error.NoCurrentScene");
+        return false;
+    }
+    using GetCurrentSceneFn = obs_source_t* (*)();
+    GetCurrentSceneFn get_current_scene = nullptr;
+    FARPROC proc = GetProcAddress(frontend, "obs_frontend_get_current_scene");
+    static_assert(sizeof(get_current_scene) == sizeof(proc));
+    std::memcpy(&get_current_scene, &proc, sizeof(get_current_scene));
+    if (!get_current_scene) {
+        error = tr("Error.NoCurrentScene");
+        return false;
+    }
+
+    obs_source_t* scene_source = get_current_scene();
+    obs_scene_t* scene = scene_source ? obs_scene_from_source(scene_source) : nullptr;
+    if (!scene) {
+        if (scene_source) obs_source_release(scene_source);
+        error = tr("Error.NoCurrentScene");
+        return false;
+    }
+
+    const std::string name = uniqueSourceName(tr("Created.SourceName"));
+    obs_data_t* text_settings = obs_data_create();
+    obs_data_set_string(text_settings, "text", "");
+    obs_data_set_string(text_settings, "align", "center");
+    const char* type_id = obs_get_latest_input_type_id("text_gdiplus");
+    if (!type_id) type_id = "text_gdiplus";
+    obs_source_t* text_source = obs_source_create(type_id, name.c_str(), text_settings, nullptr);
+    obs_data_release(text_settings);
+    if (!text_source) {
+        obs_source_release(scene_source);
+        error = tr("Error.CreateSubtitleSource");
+        return false;
+    }
+
+    const bool added = obs_scene_add(scene, text_source) != nullptr;
+    obs_source_release(scene_source);
+    if (!added) {
+        obs_source_release(text_source);
+        error = tr("Error.CreateSubtitleSource");
+        return false;
+    }
+
+    obs_data_t* patch = obs_data_create();
+    obs_data_set_string(patch, kTextSourceKey, name.c_str());
+    obs_source_update(self->source, patch);
+    obs_data_release(patch);
+    obs_source_release(text_source);
+
+    created_name = name;
+    return true;
+}
+
+// Rebuilds the property list (not just its widgets) so a newly created
+// subtitle source appears and is selected in the source combo. OBS only
+// schedules RefreshProperties after a button callback, which would keep the
+// old item list and write the previous combo selection back to the settings.
+void schedulePropertiesReload(PlcSource* self) {
+    if (!self) return;
+    self->reload_pending.store(true, std::memory_order_release);
+    if (!self->reload_tick_registered.exchange(true, std::memory_order_acq_rel)) {
+        obs_add_tick_callback(&deferredReloadTick, self);
+    }
+}
+
+void deferredReloadTick(void* param, float /*seconds*/) {
+    auto* self = static_cast<PlcSource*>(param);
+    if (!self || !self->reload_pending.exchange(false, std::memory_order_acq_rel)) return;
+    postUiTask(self->source, [self]() {
+        if (self->reload_tick_registered.exchange(false, std::memory_order_acq_rel)) {
+            obs_remove_tick_callback(&deferredReloadTick, self);
+        }
+        if (self->source) obs_source_update_properties(self->source);
+    });
+}
+
+bool onCreateSubtitleClicked(obs_properties_t* props, obs_property_t* /*property*/, void* data) {
+    auto* self = static_cast<PlcSource*>(data);
+    if (!self) return false;
+    std::string created_name;
+    std::string error;
+    if (!createSubtitleSource(self, created_name, error)) {
+        blog(LOG_WARNING, "[PersianLiveCaption] cannot create subtitle source: %s", error.c_str());
+        setStatusLocal(self, errorStatus(error), true);
+        applyStatusToProperties(props, self);
+        return false;
+    }
+    blog(LOG_INFO, "[PersianLiveCaption] created subtitle source '%s'", created_name.c_str());
+    setStatusLocal(self, tr("Status.Stopped"), false);
+    applyStatusToProperties(props, self);
+    schedulePropertiesReload(self);
+    return false;
+}
+
+void onHotkeyStart(void* data, obs_hotkey_id, obs_hotkey_t*, bool pressed) {
+    if (!pressed) return;
+    auto* self = static_cast<PlcSource*>(data);
+    if (!self || !self->source) return;
+    obs_source_t* keep = obs_source_get_ref(self->source);
+    if (!keep) return;
+    postUiTaskOwned(keep, [self]() {
+        if (!self->session) {
+            std::string error;
+            if (!startSession(self, error)) {
+                blog(LOG_WARNING, "[PersianLiveCaption] hotkey start failed: %s",
+                     error.c_str());
+                setStatusLocal(self, errorStatus(error), true);
+            }
+        }
+        if (self->source) obs_source_update_properties(self->source);
+    });
+}
+
+void onHotkeyStop(void* data, obs_hotkey_id, obs_hotkey_t*, bool pressed) {
+    if (!pressed) return;
+    auto* self = static_cast<PlcSource*>(data);
+    if (!self || !self->source) return;
+    obs_source_t* keep = obs_source_get_ref(self->source);
+    if (!keep) return;
+    postUiTaskOwned(keep, [self]() {
+        if (self->session) {
+            stopSession(self, tr("Status.Stopped"), false);
+        } else {
+            setStatusLocal(self, tr("Status.NotRunning"), false);
+        }
+        if (self->source) obs_source_update_properties(self->source);
+    });
+}
+
+void autoStartTick(void* param, float /*seconds*/);
+
+void finishAutoStart(PlcSource* self) {
+    self->auto_start_pending.store(false, std::memory_order_release);
+    self->auto_start_in_flight.store(false, std::memory_order_release);
+    if (self->auto_start_tick_registered.exchange(false, std::memory_order_acq_rel)) {
+        obs_remove_tick_callback(&autoStartTick, self);
+    }
+}
+
+void autoStartTick(void* param, float /*seconds*/) {
+    auto* self = static_cast<PlcSource*>(param);
+    if (!self || !self->auto_start_pending.load(std::memory_order_acquire)) return;
+    if (nowMs() < self->auto_start_next_ms.load(std::memory_order_relaxed)) return;
+    if (self->auto_start_in_flight.exchange(true, std::memory_order_acq_rel)) return;
+
+    postUiTask(self->source, [self]() {
+        self->auto_start_in_flight.store(false, std::memory_order_release);
+        if (!self->auto_start_pending.load(std::memory_order_acquire)) return;
+        if (self->session) {
+            finishAutoStart(self);
+            return;
+        }
+        std::string error;
+        if (startSession(self, error)) {
+            finishAutoStart(self);
+            blog(LOG_INFO, "[PersianLiveCaption] auto-started recognition");
+            if (self->source) obs_source_update_properties(self->source);
+            return;
+        }
+        const uint64_t now = nowMs();
+        if (now >= self->auto_start_deadline_ms) {
+            finishAutoStart(self);
+            setStatusLocal(self, errorStatus(tr("Error.AutoStartFailed") + ": " + error), true);
+            blog(LOG_WARNING, "[PersianLiveCaption] auto-start failed: %s", error.c_str());
+            if (self->source) obs_source_update_properties(self->source);
+        } else {
+            self->auto_start_next_ms.store(now + kAutoStartRetryMs, std::memory_order_relaxed);
+        }
+    });
+}
+
+void beginAutoStart(PlcSource* self) {
+    const uint64_t now = nowMs();
+    self->auto_start_deadline_ms = now + kAutoStartTimeoutMs;
+    self->auto_start_next_ms.store(now, std::memory_order_relaxed);
+    self->auto_start_pending.store(true, std::memory_order_release);
+    if (!self->auto_start_tick_registered.exchange(true, std::memory_order_acq_rel)) {
+        obs_add_tick_callback(&autoStartTick, self);
+    }
+}
+
+void* sourceCreate(obs_data_t* settings, obs_source_t* source) {
+    auto* self = new PlcSource();
+    self->source = source;
+    self->status = tr("Status.Stopped");
+    self->hotkey_start = obs_hotkey_register_source(
+        source, "PersianLiveCaption.Start", obs_module_text("Hotkey.Start"), &onHotkeyStart, self);
+    self->hotkey_stop = obs_hotkey_register_source(
+        source, "PersianLiveCaption.Stop", obs_module_text("Hotkey.Stop"), &onHotkeyStop, self);
+
+    if (settings && obs_data_get_bool(settings, kAutoStartKey)) {
+        beginAutoStart(self);
+    }
+    return self;
+}
+
+void sourceDestroy(void* data) {
+    auto* self = static_cast<PlcSource*>(data);
+    if (!self) return;
+    // Stop any pending auto-start and unregister callbacks before freeing self.
+    self->auto_start_pending.store(false, std::memory_order_release);
+    if (self->auto_start_tick_registered.exchange(false, std::memory_order_acq_rel)) {
+        obs_remove_tick_callback(&autoStartTick, self);
+    }
+    self->reload_pending.store(false, std::memory_order_release);
+    if (self->reload_tick_registered.exchange(false, std::memory_order_acq_rel)) {
+        obs_remove_tick_callback(&deferredReloadTick, self);
+    }
+    if (self->hotkey_start != OBS_INVALID_HOTKEY_ID) {
+        obs_hotkey_unregister(self->hotkey_start);
+        self->hotkey_start = OBS_INVALID_HOTKEY_ID;
+    }
+    if (self->hotkey_stop != OBS_INVALID_HOTKEY_ID) {
+        obs_hotkey_unregister(self->hotkey_stop);
+        self->hotkey_stop = OBS_INVALID_HOTKEY_ID;
+    }
+    // Stopping on the UI/destroy thread: detach, flush, join, release.
+    stopSession(self, tr("Status.Stopped"), false);
+    delete self;
 }
 
 }  // namespace
@@ -740,6 +1040,7 @@ const obs_source_info* sourceInfo() {
         si.destroy = &sourceDestroy;
         si.get_defaults = &sourceDefaults;
         si.get_properties = &sourceProperties;
+        si.icon_type = OBS_ICON_TYPE_TEXT;
         return si;
     }();
     return &info;

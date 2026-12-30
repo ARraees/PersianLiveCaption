@@ -1,0 +1,16 @@
+{
+  "id": "com.arraees.persianlivecaption",
+  "name": "PersianLiveCaption",
+  "display_name": "Persian Live Caption",
+  "version": "@PROJECT_VERSION@",
+  "os_arch": "windows-x64",
+  "description": "Real-time offline Persian speech recognition and live subtitles using TinyASR",
+  "long_description": "Native OBS Studio source plugin for offline Persian speech recognition and live subtitles. Captures an OBS audio source on a worker thread, runs TinyASR with Silero VAD, updates a Text (GDI+) subtitle source, and writes committed UTF-8 text to a TXT file.",
+  "urls": {
+    "repository": "https://github.com/ARraees/PersianLiveCaption",
+    "website": "https://github.com/ARraees/PersianLiveCaption",
+    "support": "https://github.com/ARraees/PersianLiveCaption/issues"
+  },
+  "has_banner": false,
+  "has_icon": false
+}

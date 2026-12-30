@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(PersianLiveCaption VERSION 0.1.2 LANGUAGES CXX RC)
+project(PersianLiveCaption VERSION 0.2.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -170,9 +170,23 @@ if(PLC_BUILD_OBS_PLUGIN)
         )
         add_custom_target(plc_obs_import_lib DEPENDS "${OBS_IMPORT_LIB}")
 
+        set(PLC_PLUGIN_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated/plugin")
+        file(MAKE_DIRECTORY "${PLC_PLUGIN_GENERATED_DIR}")
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/plugin/plugin.rc.in"
+            "${PLC_PLUGIN_GENERATED_DIR}/plugin.rc"
+            @ONLY
+        )
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/manifest.json.in"
+            "${PLC_PLUGIN_GENERATED_DIR}/manifest.json"
+            @ONLY
+        )
+
         add_library(PersianLiveCaption MODULE
             plugin/plugin.cpp
             plugin/plc_source.cpp
+            "${PLC_PLUGIN_GENERATED_DIR}/plugin.rc"
         )
         set_target_properties(PersianLiveCaption PROPERTIES
             PREFIX ""
@@ -183,6 +197,9 @@ if(PLC_BUILD_OBS_PLUGIN)
             "${OBS_GENERATED_DIR}"
             "${TINYASR_INCLUDE_DIR}"
         )
+        target_compile_definitions(PersianLiveCaption PRIVATE
+            PLC_VERSION="${PROJECT_VERSION}"
+        )
         target_link_libraries(PersianLiveCaption PRIVATE
             plc_core
             "${OBS_IMPORT_LIB}"
@@ -191,19 +208,32 @@ if(PLC_BUILD_OBS_PLUGIN)
 
         # Stage a drop-in OBS layout under build/dist.
         set(PLC_DIST_DIR "${CMAKE_BINARY_DIR}/dist")
+        set(PLC_DIST_DATA_DIR "${PLC_DIST_DIR}/data/obs-plugins/PersianLiveCaption")
         add_custom_command(TARGET PersianLiveCaption POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${PLC_DIST_DIR}/obs-plugins/64bit"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory
-                    "${PLC_DIST_DIR}/data/obs-plugins/PersianLiveCaption/models"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PLC_DIST_DATA_DIR}/models"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${PLC_DIST_DATA_DIR}/locale"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     "$<TARGET_FILE:PersianLiveCaption>"
                     "${PLC_DIST_DIR}/obs-plugins/64bit/PersianLiveCaption.dll"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     "${PLC_MODEL_DIR}/en-fa.tzf"
-                    "${PLC_DIST_DIR}/data/obs-plugins/PersianLiveCaption/models/en-fa.tzf"
+                    "${PLC_DIST_DATA_DIR}/models/en-fa.tzf"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     "${PLC_MODEL_DIR}/silero_vad.onnx"
-                    "${PLC_DIST_DIR}/data/obs-plugins/PersianLiveCaption/models/silero_vad.onnx"
+                    "${PLC_DIST_DATA_DIR}/models/silero_vad.onnx"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/en-US.ini"
+                    "${PLC_DIST_DATA_DIR}/locale/en-US.ini"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/fa-IR.ini"
+                    "${PLC_DIST_DATA_DIR}/locale/fa-IR.ini"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/fa-IR.ini"
+                    "${PLC_DIST_DATA_DIR}/locale/fa.ini"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${PLC_PLUGIN_GENERATED_DIR}/manifest.json"
+                    "${PLC_DIST_DATA_DIR}/manifest.json"
             COMMENT "Staging PersianLiveCaption plugin into build/dist"
             VERBATIM
         )
