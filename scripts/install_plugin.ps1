@@ -9,11 +9,13 @@ $DistDir = [System.IO.Path]::GetFullPath($DistDir)
 $ObsRoot = [System.IO.Path]::GetFullPath($ObsRoot)
 
 $dll = Join-Path $DistDir "obs-plugins\64bit\PersianLiveCaption.dll"
-$models = Join-Path $DistDir "data\obs-plugins\PersianLiveCaption\models"
-$asr = Join-Path $models "en-fa.tzf"
-$vad = Join-Path $models "silero_vad.onnx"
+$data = Join-Path $DistDir "data\obs-plugins\PersianLiveCaption"
+$asr = Join-Path $data "models\en-fa.tzf"
+$vad = Join-Path $data "models\silero_vad.onnx"
+$license = Join-Path $data "LICENSE"
+$notices = Join-Path $data "THIRD_PARTY_NOTICES.txt"
 
-foreach ($path in @($dll, $asr, $vad)) {
+foreach ($path in @($dll, $asr, $vad, $license, $notices)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Missing staged artifact: $path. Run 'cmake --build build --config Release' first."
     }
@@ -25,20 +27,18 @@ if (-not (Test-Path -LiteralPath $obsExe -PathType Leaf)) {
 }
 
 $destDll = Join-Path $ObsRoot "obs-plugins\64bit\PersianLiveCaption.dll"
-$destData = Join-Path $ObsRoot "data\obs-plugins\PersianLiveCaption\models"
+$destData = Join-Path $ObsRoot "data\obs-plugins\PersianLiveCaption"
 
 try {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destDll) | Out-Null
     New-Item -ItemType Directory -Force -Path $destData | Out-Null
     Copy-Item -LiteralPath $dll -Destination $destDll -Force
-    Copy-Item -LiteralPath $asr -Destination (Join-Path $destData "en-fa.tzf") -Force
-    Copy-Item -LiteralPath $vad -Destination (Join-Path $destData "silero_vad.onnx") -Force
+    Copy-Item -Path (Join-Path $data "*") -Destination $destData -Recurse -Force
 } catch [System.UnauthorizedAccessException] {
     throw "Access denied writing to '$ObsRoot'. Run PowerShell as Administrator or pass a writable -ObsRoot."
 }
 
 Write-Host "Installed PersianLiveCaption:"
 Write-Host "  $destDll"
-Write-Host "  $(Join-Path $destData 'en-fa.tzf')"
-Write-Host "  $(Join-Path $destData 'silero_vad.onnx')"
+Write-Host "  $destData"
 Write-Host "Restart OBS Studio to load the plugin."

@@ -2,6 +2,39 @@
 
 All notable changes to PersianLiveCaption are documented in this file.
 
+## [0.2.0] - 2026-12-30
+
+### Added
+
+- Native Win32 setup wizard with English and Persian interface, branding icon,
+  license and third-party notices page, OBS Studio folder detection, live path
+  validation (OBS 32.1.2 or newer), existing-installation upgrade detection,
+  installation summary, progress page, OBS-running retry prompt, optional
+  **Launch OBS Studio** finish action, rollback-safe file replacement, and
+  elevation relaunch that preserves the selected language.
+- Extended Windows Apps & Features registration with `DisplayVersion`,
+  `InstallLocation`, `DisplayIcon`, `QuietUninstallString`, `InstallDate`,
+  `URLInfoAbout`, `URLUpdateInfo`, `HelpLink`, `Comments`, and `EstimatedSize`.
+- Branded bilingual uninstaller dialog with retry when OBS is running and
+  preservation of user TXT files.
+- Installer payload now includes localization files (`en-US.ini`, `fa-IR.ini`,
+  `fa.ini`), `manifest.json`, `LICENSE`, and `THIRD_PARTY_NOTICES.txt`;
+  third-party notices cover TinyASR, Silero VAD, YODAS v3, and OBS.
+- Localized OBS plugin interface (English and Persian) with plugin metadata and
+  icon.
+- Grouped OBS Properties panel with disabled fields while recognition is
+  active, live status text, hotkeys (`PersianLiveCaption.Start` /
+  `PersianLiveCaption.Stop`), optional auto-start, automatic creation of a
+  subtitle **Text (GDI+)** source, and safe handling when the subtitle source
+  is removed during a session.
+
+### Changed
+
+- Improved installer and uninstaller resources: version information, application
+  icon, and Common Controls v6 with per-monitor DPI awareness.
+- Silent and non-silent CLI installation remain supported; all elevated
+  relaunches now pass the selected interface language explicitly.
+
 ## [0.1.2] - 2026-12-29
 
 ### Fixed

@@ -23,10 +23,14 @@ recognition and live subtitles, powered by
   TXT file.
 - Fully offline at runtime: the decompressed models are loaded from the plugin
   data directory.
-- Native Windows EXE installer (`PersianLiveCaption-Setup.exe`) with the plugin
-  and models bundled; no PowerShell is required to install. It also places
-  `UNINSTALL_PersianLiveCaption.exe` in the OBS folder and registers an entry in
-  Windows Settings > Apps.
+- Localized OBS interface (English and Persian), grouped Properties, hotkeys,
+  auto-start option, live status, and automatic subtitle-source creation.
+- Native Windows EXE installer (`PersianLiveCaption-Setup.exe`) with the plugin,
+  models, locale files, manifest, license, and notices bundled; no PowerShell is
+  required to install. It provides an English/Persian wizard, validates the OBS
+  Studio version (32.1.2 or newer), detects upgrades, replaces files
+  rollback-safely, places `UNINSTALL_PersianLiveCaption.exe` in the OBS folder,
+  and registers an entry in Windows Settings > Apps.
 
 ## Requirements
 
@@ -102,12 +106,19 @@ The build:
 build/dist/
   PersianLiveCaption-Setup.exe
   obs-plugins/64bit/PersianLiveCaption.dll
+  data/obs-plugins/PersianLiveCaption/LICENSE
+  data/obs-plugins/PersianLiveCaption/THIRD_PARTY_NOTICES.txt
+  data/obs-plugins/PersianLiveCaption/manifest.json
+  data/obs-plugins/PersianLiveCaption/locale/en-US.ini
+  data/obs-plugins/PersianLiveCaption/locale/fa-IR.ini
+  data/obs-plugins/PersianLiveCaption/locale/fa.ini
   data/obs-plugins/PersianLiveCaption/models/en-fa.tzf
   data/obs-plugins/PersianLiveCaption/models/silero_vad.onnx
 ```
 
 `PersianLiveCaption-Setup.exe` is a single-file native installer that embeds
-the plugin DLL, both models, and the uninstaller executable.
+the plugin DLL, both models, locale files, manifest, license/notices, and the
+uninstaller executable.
 
 ## Tests
 
@@ -128,16 +139,27 @@ ctest --test-dir build -C Release --output-on-failure
 Close OBS Studio completely, then double-click
 `build\dist\PersianLiveCaption-Setup.exe`. No PowerShell is needed.
 
-- The installer detects OBS Studio automatically (from the Windows registry or
-  `Program Files`); use **Browse...** to choose another folder (for example a
-  portable OBS folder that contains `bin\64bit\obs64.exe`).
+- The setup wizard runs in English or Persian (choose on the welcome page; the
+  default follows the Windows display language). It detects OBS Studio
+  automatically (from the Windows registry or `Program Files`); use
+  **Browse...** to choose another folder (for example a portable OBS folder that
+  contains `bin\64bit\obs64.exe`).
+- The location page validates the folder, requires OBS Studio 32.1.2 or newer,
+  and reports whether the plugin is not installed, up to date, upgradeable, or
+  newer than the installer version.
+- The license page shows the GPL-3.0-or-later license and third-party notices.
+- The ready page summarizes the target folder, OBS version, action, and
+  installed files. Installation replaces existing plugin files atomically and
+  rolls back on error.
 - If OBS is installed under a protected folder such as `Program Files`, Windows
-  asks for Administrator permission via UAC.
-- The installer copies `PersianLiveCaption.dll`, `en-fa.tzf`, and
-  `silero_vad.onnx`, places `UNINSTALL_PersianLiveCaption.exe` in the OBS
-  folder, and registers **Persian Live Caption for OBS** in Windows Settings >
-  Apps (Apps & Features).
-- The installer refuses to run while OBS is open.
+  asks for Administrator permission via UAC when **Install** is clicked.
+- The installer copies `PersianLiveCaption.dll`, both models, locale files,
+  `manifest.json`, `LICENSE`, and `THIRD_PARTY_NOTICES.txt` under the OBS folder,
+  places `UNINSTALL_PersianLiveCaption.exe` there as well, and registers
+  **Persian Live Caption for OBS** in Windows Settings > Apps.
+- If OBS Studio is running, the wizard asks you to close it before retrying.
+  On the finish page you can optionally launch OBS Studio.
+- If you upgrade, your existing user TXT subtitle files are left untouched.
 
 Silent install from a command prompt (for scripts or deployment):
 
@@ -145,16 +167,22 @@ Silent install from a command prompt (for scripts or deployment):
 PersianLiveCaption-Setup.exe --silent --install --obs "C:\Program Files\obs-studio"
 ```
 
+Optional switches: `--obs <folder>` preselects the OBS folder for the wizard,
+`--lang en|fa` forces the interface language, and `--ready` opens straight to
+the summary page (used internally after UAC elevation).
+
 ### Uninstall
 
 Run `UNINSTALL_PersianLiveCaption.exe` from the OBS folder, or choose
 **Uninstall** for **Persian Live Caption for OBS** in Windows Settings > Apps.
-It removes the plugin DLL, both models, empty plugin folders, the Windows
-uninstall entry, and itself. It refuses to run while OBS is open and asks for
-Administrator permission if needed. For a silent uninstall:
+The branded uninstaller dialog uses the same English/Persian interface and
+removes the plugin DLL, models, locale files, manifest, license/notices, empty
+plugin folders, the Windows uninstall entry, and itself. It refuses to run
+while OBS is open and asks for Administrator permission if needed. User TXT
+files and OBS Studio itself are not removed. For a silent uninstall:
 
 ```bat
-UNINSTALL_PersianLiveCaption.exe --silent
+UNINSTALL_PersianLiveCaption.exe --silent --yes
 ```
 
 ### PowerShell installer (development)
@@ -186,15 +214,20 @@ are run.
 3. Add **Persian Live Caption** in the Sources dock. The source has no video of
    its own; it only shows controls in Properties.
 4. Select **Persian Live Caption** and open **Properties**.
-5. Choose the audio source, the subtitle **Text (GDI+)** source, the max words
-   shown in the subtitle source (default `10`, `0` = unlimited), and the output
-   TXT path (UTF-8, committed text only).
-6. Click **Start Recognition**. The status changes to `Running (Persian)` once
-   the models are loaded. Reopen Properties at any time to see the status and
-   stop the session with **Stop Recognition**.
+5. In the **Audio**, **Subtitles**, **Output**, and **Controls** groups choose
+   the audio source, the subtitle **Text (GDI+)** source, the max words shown
+   in the subtitle source (default `10`, `0` = unlimited), the output TXT path
+   (UTF-8, committed text only), and optionally enable **Start recognition
+   when OBS loads this source**. **Create subtitle source** adds a
+   **Text (GDI+)** source named `Persian Subtitles` and selects it for you.
+6. Click **Start Recognition** (or use the **PersianLiveCaption.Start** /
+   **PersianLiveCaption.Stop** hotkeys). The status changes to
+   `Running (Persian)` once the models are loaded; Properties fields are
+   disabled while running.
 7. On Stop (or source destruction/OBS shutdown), the worker drains captured
    audio, finalizes recognition, writes the final committed text, and releases
-   resources.
+   resources. If the subtitle source is removed during a session, recognition
+   stops safely with a status error.
 
 When the subtitle source reaches the configured number of words, the next
 words clear the source and start a new page. Punctuation from the recognizer is
