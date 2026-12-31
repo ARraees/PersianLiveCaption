@@ -27,7 +27,7 @@ Portable OBS Studio folders are supported as long as they contain
 ## Install and upgrade
 
 1. Download `PersianLiveCaption-Setup.exe` from the
-   [latest release](https://github.com/ARraees/PersianLiveCaption/releases/latest).
+   [latest release](https://github.com/ARraees/obs-PersianLiveCaption/releases/latest).
    Optionally verify its SHA-256 against `SHA256SUMS.txt` from the same release.
 2. Close OBS Studio completely.
 3. Run `PersianLiveCaption-Setup.exe`.

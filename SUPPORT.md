@@ -7,10 +7,10 @@ This is a community-maintained project; support is best-effort.
 1. Read the [User Guide](docs/USER_GUIDE.md) (or
    [راهنمای فارسی](docs/USER_GUIDE.fa.md)), especially the troubleshooting
    section.
-2. Check [existing issues](https://github.com/ARraees/PersianLiveCaption/issues)
+2. Check [existing issues](https://github.com/ARraees/obs-PersianLiveCaption/issues)
    to see if your problem is already reported.
 3. If not, open a new issue using the
-   [bug report](https://github.com/ARraees/PersianLiveCaption/issues/new/choose)
+   [bug report](https://github.com/ARraees/obs-PersianLiveCaption/issues/new/choose)
    or feature request template.
 
 ## What to include in a bug report

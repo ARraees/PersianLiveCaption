@@ -27,7 +27,7 @@ UTF-8 تبدیل می‌کند و کاملاً آفلاین کار می‌کند
 ## نصب و ارتقا
 
 1. فایل `PersianLiveCaption-Setup.exe` را از
-   [آخرین Release](https://github.com/ARraees/PersianLiveCaption/releases/latest)
+   [آخرین Release](https://github.com/ARraees/obs-PersianLiveCaption/releases/latest)
    دانلود کنید. در صورت تمایل SHA-256 آن را با `SHA256SUMS.txt` همان Release
    بررسی کنید.
 2. OBS Studio را کاملاً ببندید.

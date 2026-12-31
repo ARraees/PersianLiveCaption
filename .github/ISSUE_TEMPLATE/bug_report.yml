@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a problem. Please read the
-        [User Guide](https://github.com/ARraees/PersianLiveCaption/blob/main/docs/USER_GUIDE.md#troubleshooting-and-faq)
+        [User Guide](https://github.com/ARraees/obs-PersianLiveCaption/blob/main/docs/USER_GUIDE.md#troubleshooting-and-faq)
         first and remove any sensitive information (paths, audio, tokens) from
         logs and screenshots before posting.
   - type: input
