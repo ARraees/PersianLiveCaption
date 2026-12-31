@@ -2,6 +2,18 @@
 
 All notable changes to PersianLiveCaption are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Expanded English and Persian user guides, architecture/development guide,
+  privacy document, contribution guide, support and security policies, issue
+  templates, pull request template, and README screenshots/badges.
+- GitHub Actions CI, installer smoke test, and tag-driven draft release
+  workflow with checksum generation.
+- Single-source `buildspec.json`, CMake presets, standard `cmake --install`
+  rules, and warnings-as-errors build option.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added

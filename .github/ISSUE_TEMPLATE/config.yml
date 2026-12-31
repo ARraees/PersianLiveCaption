@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: User Guide and FAQ
+    url: https://github.com/ARraees/PersianLiveCaption/blob/main/docs/USER_GUIDE.md
+    about: Installation, OBS usage, troubleshooting, and frequently asked questions
+  - name: Persian User Guide
+    url: https://github.com/ARraees/PersianLiveCaption/blob/main/docs/USER_GUIDE.fa.md
+    about: راهنمای نصب، استفاده و عیب‌یابی
+  - name: Report a security vulnerability
+    url: https://github.com/ARraees/PersianLiveCaption/security/advisories/new
+    about: Report security issues privately instead of opening a public issue

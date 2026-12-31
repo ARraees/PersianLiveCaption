@@ -1,0 +1,81 @@
+name: Bug report
+description: Report a crash, installation problem, or incorrect plugin behavior
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Please read the
+        [User Guide](https://github.com/ARraees/PersianLiveCaption/blob/main/docs/USER_GUIDE.md#troubleshooting-and-faq)
+        first and remove any sensitive information (paths, audio, tokens) from
+        logs and screenshots before posting.
+  - type: input
+    id: plugin_version
+    attributes:
+      label: Persian Live Caption version
+      description: Shown in the release or manifest.json.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: obs_version
+    attributes:
+      label: OBS Studio version
+      placeholder: "32.1.2"
+    validations:
+      required: true
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows version and architecture
+      placeholder: "Windows 11 x64"
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: How was the plugin installed?
+      options:
+        - Setup wizard (PersianLiveCaption-Setup.exe)
+        - Silent installer (--silent --install)
+        - Portable OBS folder
+        - Development script (scripts/install_plugin.ps1)
+        - Other (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add Persian Live Caption...
+        2. Select audio source...
+        3. Start recognition...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant OBS log lines or screenshots
+      description: OBS logs are under %APPDATA%\obs-studio\logs. Remove sensitive data.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I am using the latest release and OBS Studio 32.1.2 or newer.
+          required: true
+        - label: I removed secrets, private audio, and sensitive paths from this report.
+          required: true
