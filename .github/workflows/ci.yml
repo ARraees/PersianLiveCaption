@@ -27,16 +27,29 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Read build specification
+        id: buildspec
+        run: |
+          $spec = Get-Content buildspec.json -Raw | ConvertFrom-Json
+          $obs = $spec.dependencies.'obs-studio'
+          "version=$($spec.version)" >> $env:GITHUB_OUTPUT
+          "obsVersion=$($obs.version)" >> $env:GITHUB_OUTPUT
+          "obsSha256=$($obs.sha256)" >> $env:GITHUB_OUTPUT
+
       - name: Cache OBS SDK
         id: obs-cache
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/.ci
-          key: obs-sdk-32.1.2-v1
+          key: obs-sdk-${{ steps.buildspec.outputs.obsVersion }}-v1
 
       - name: Prepare OBS SDK
         if: steps.obs-cache.outputs.cache-hit != 'true'
-        run: ./.github/scripts/setup-obs-sdk.ps1 -Destination .ci -ObsVersion 32.1.2
+        run: >
+          ./.github/scripts/setup-obs-sdk.ps1
+          -Destination .ci
+          -ObsVersion "${{ steps.buildspec.outputs.obsVersion }}"
+          -ObsZipSha256 "${{ steps.buildspec.outputs.obsSha256 }}"
 
       - name: Cache Rust build
         uses: actions/cache@v4
@@ -56,22 +69,21 @@ jobs:
 
       - name: Configure
         run: >
-          cmake -S . -B build
-          -G "Visual Studio 17 2022" -A x64
+          cmake --preset windows-x64-ci
           -DOBS_SOURCE_DIR="${{ github.workspace }}/.ci/obs-studio-src"
           -DOBS_DLL="${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs.dll"
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build --preset windows-x64-ci --parallel
 
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --preset windows-x64-ci
 
       - name: Installer smoke test
         run: >
           ./tests/installer_smoke.ps1
-          -SetupPath build/dist/PersianLiveCaption-Setup.exe
-          -DistDir build/dist
+          -SetupPath build_x64/dist/PersianLiveCaption-Setup.exe
+          -DistDir build_x64/dist
           -ObsDir "$env:RUNNER_TEMP/plc-obs-smoke"
           -ObsExeSource "${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs64.exe"
 
@@ -79,5 +91,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PersianLiveCaption-windows-x64
-          path: build/dist
+          path: build_x64/dist
           if-no-files-found: error

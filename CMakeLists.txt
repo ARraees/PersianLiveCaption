@@ -1,13 +1,46 @@
-cmake_minimum_required(VERSION 3.20)
-project(PersianLiveCaption VERSION 0.2.0 LANGUAGES CXX RC)
+cmake_minimum_required(VERSION 3.22)
+
+# buildspec.json is the single source of truth for the project version,
+# metadata and supported OBS SDK version.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/buildspec.json" PLC_BUILDSPEC)
+string(JSON PLC_VERSION GET "${PLC_BUILDSPEC}" version)
+string(JSON PLC_DISPLAY_NAME GET "${PLC_BUILDSPEC}" displayName)
+string(JSON PLC_REPOSITORY GET "${PLC_BUILDSPEC}" repository)
+string(JSON PLC_OBS_MIN_VERSION GET "${PLC_BUILDSPEC}" obs minimumVersion)
+string(JSON PLC_OBS_API_MAJOR GET "${PLC_BUILDSPEC}" obs api major)
+string(JSON PLC_OBS_API_MINOR GET "${PLC_BUILDSPEC}" obs api minor)
+string(JSON PLC_OBS_API_PATCH GET "${PLC_BUILDSPEC}" obs api patch)
+if(NOT "${PLC_OBS_MIN_VERSION}" STREQUAL "${PLC_OBS_API_MAJOR}.${PLC_OBS_API_MINOR}.${PLC_OBS_API_PATCH}")
+    message(FATAL_ERROR "buildspec.json: obs.minimumVersion must match obs.api major/minor/patch")
+endif()
+
+project(PersianLiveCaption
+    VERSION ${PLC_VERSION}
+    DESCRIPTION "${PLC_DISPLAY_NAME}"
+    HOMEPAGE_URL "${PLC_REPOSITORY}"
+    LANGUAGES CXX RC
+)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(PLC_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
 if(MSVC)
     add_compile_options(/utf-8 /W4 /permissive-)
+    if(PLC_WARNINGS_AS_ERRORS)
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/WX>)
+    endif()
 endif()
+
+set(PLC_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${PLC_GENERATED_DIR}")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/version.h.in"
+    "${PLC_GENERATED_DIR}/version.h"
+    @ONLY
+)
 
 find_program(POWERSHELL_EXECUTABLE powershell REQUIRED)
 
@@ -91,11 +124,14 @@ if(BUILD_TESTING)
 
     add_executable(tinyasr_streaming_test tests/tinyasr_streaming_test.cpp)
     target_link_libraries(tinyasr_streaming_test PRIVATE plc_core)
+    add_dependencies(tinyasr_streaming_test plc_models)
 
     set(PLC_TEST_ASR_MODEL "${PLC_MODEL_DIR}/en-fa.tzf")
     set(PLC_TEST_VAD_MODEL "${PLC_MODEL_DIR}/silero_vad.onnx")
     set(PLC_TEST_WAV "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/fa_sample.wav")
-    if(EXISTS "${PLC_TEST_ASR_MODEL}" AND EXISTS "${PLC_TEST_VAD_MODEL}" AND EXISTS "${PLC_TEST_WAV}")
+    # Models are generated during the build, so only the source WAV fixture is
+    # checked at configure time; running the test expects the build to be done.
+    if(EXISTS "${PLC_TEST_WAV}")
         add_test(
             NAME tinyasr_streaming_test
             COMMAND tinyasr_streaming_test
@@ -182,6 +218,11 @@ if(PLC_BUILD_OBS_PLUGIN)
             "${PLC_PLUGIN_GENERATED_DIR}/manifest.json"
             @ONLY
         )
+        # Keep manifest.json in sync with buildspec.json metadata.
+        file(READ "${PLC_PLUGIN_GENERATED_DIR}/manifest.json" _manifest_check)
+        if(NOT _manifest_check MATCHES "\"version\": \"${PROJECT_VERSION}\"")
+            message(FATAL_ERROR "Generated manifest.json version does not match buildspec.json")
+        endif()
 
         add_library(PersianLiveCaption MODULE
             plugin/plugin.cpp
@@ -240,8 +281,35 @@ if(PLC_BUILD_OBS_PLUGIN)
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
                     "${PLC_DIST_DATA_DIR}/THIRD_PARTY_NOTICES.txt"
-            COMMENT "Staging PersianLiveCaption plugin into build/dist"
+            COMMENT "Staging PersianLiveCaption plugin layout into dist"
             VERBATIM
+        )
+
+        # Standard OBS drop-in layout for `cmake --install --prefix <dir>`.
+        install(TARGETS PersianLiveCaption
+            LIBRARY DESTINATION obs-plugins/64bit
+            RUNTIME DESTINATION obs-plugins/64bit
+        )
+        install(FILES
+            "${PLC_MODEL_DIR}/en-fa.tzf"
+            "${PLC_MODEL_DIR}/silero_vad.onnx"
+            DESTINATION data/obs-plugins/PersianLiveCaption/models
+        )
+        install(FILES
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/en-US.ini"
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/fa-IR.ini"
+            DESTINATION data/obs-plugins/PersianLiveCaption/locale
+        )
+        install(FILES
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/locale/fa-IR.ini"
+            DESTINATION data/obs-plugins/PersianLiveCaption/locale
+            RENAME fa.ini
+        )
+        install(FILES
+            "${PLC_PLUGIN_GENERATED_DIR}/manifest.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+            "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
+            DESTINATION data/obs-plugins/PersianLiveCaption
         )
     else()
         message(WARNING "OBS plugin skipped: missing ${OBS_INCLUDE_DIR}/obs.h or ${OBS_DLL}. "
@@ -256,12 +324,6 @@ option(PLC_BUILD_INSTALLER "Build the PersianLiveCaption-Setup.exe installer" ON
 if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
     set(PLC_INSTALLER_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated/installer")
     file(MAKE_DIRECTORY "${PLC_INSTALLER_GENERATED_DIR}")
-
-    configure_file(
-        "${CMAKE_CURRENT_SOURCE_DIR}/installer/version.h.in"
-        "${PLC_INSTALLER_GENERATED_DIR}/version.h"
-        @ONLY
-    )
 
     set(PLC_RESOURCE_IDS "${CMAKE_CURRENT_SOURCE_DIR}/installer/resource_ids.h")
     set(PLC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/app.ico")
@@ -286,6 +348,7 @@ if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
     )
     target_include_directories(plc_uninstaller PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/installer"
+        "${PLC_GENERATED_DIR}"
         "${PLC_INSTALLER_GENERATED_DIR}"
     )
     target_link_libraries(plc_uninstaller PRIVATE advapi32 shell32 ole32 comctl32 version)
@@ -329,7 +392,13 @@ if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
     )
     target_include_directories(PersianLiveCaption-Setup PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/installer"
+        "${PLC_GENERATED_DIR}"
         "${PLC_INSTALLER_GENERATED_DIR}"
+    )
+    target_compile_definitions(PersianLiveCaption-Setup PRIVATE
+        PLC_MIN_OBS_VERSION_MAJOR=${PLC_OBS_API_MAJOR}
+        PLC_MIN_OBS_VERSION_MINOR=${PLC_OBS_API_MINOR}
+        PLC_MIN_OBS_VERSION_PATCH=${PLC_OBS_API_PATCH}
     )
     target_link_libraries(PersianLiveCaption-Setup PRIVATE
         advapi32 shell32 ole32 comctl32 version)
@@ -342,7 +411,10 @@ if(PLC_BUILD_INSTALLER AND TARGET PersianLiveCaption)
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:PersianLiveCaption-Setup>"
                 "${CMAKE_BINARY_DIR}/dist/PersianLiveCaption-Setup.exe"
-        COMMENT "Staging EXE installer into build/dist"
+        COMMENT "Staging EXE installer into dist"
         VERBATIM
+    )
+    install(TARGETS PersianLiveCaption-Setup
+        RUNTIME DESTINATION .
     )
 endif()

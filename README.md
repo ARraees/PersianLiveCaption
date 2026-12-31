@@ -38,7 +38,7 @@ recognition and live subtitles, powered by
 - OBS Studio x64 (minimum 32.1.2; tested with OBS 32.1.2 and 32.2.2)
 - Visual Studio MSVC C++20 toolchain
 - Rust stable (MSVC target) and Cargo
-- CMake 3.20+
+- CMake 3.22+
 - Git
 - PowerShell (used by build scripts)
 
@@ -50,9 +50,12 @@ recognition and live subtitles, powered by
 - `speech/` — speech engine interface and TinyASR C API adapter/event parser
 - `transcript/` — partial/committed transcript state and token joining
 - `output/` — UTF-8 TXT file writer
-- `tests/` — unit and TinyASR streaming tests
+- `tests/` — unit, TinyASR streaming and installer smoke tests
 - `installer/` — native Win32 installer and uninstaller for the EXE setup
 - `scripts/` — model decompression, OBS import library, PowerShell installer
+- `.github/` — GitHub Actions CI/release workflows and OBS SDK setup script
+- `buildspec.json` — single source of truth for version, metadata and OBS SDK
+- `CMakePresets.json` — shared Visual Studio build/test presets
 - `third_party/tinyasr/` — TinyASR git submodule (GPL-3.0-or-later)
 
 ## Build
@@ -76,22 +79,38 @@ git -C build/obs-studio-src checkout 32.1.2
 Build against the oldest supported libobs headers (32.1.2). OBS rejects only
 plugins compiled against a newer libobs minor version, so a plugin built with
 32.1.2 headers still loads on newer OBS releases such as 32.2.x.
+`buildspec.json` is the single source of truth for the project version,
+metadata and supported OBS SDK version; CMake, the plugin resources, manifest
+and installer/uninstaller all read it from there.
 
-Configure and build:
+Configure, build and test with the CMake presets (pick the preset matching your
+Visual Studio toolchain):
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Release
+# Visual Studio 2022 (also used by CI)
+cmake --preset windows-x64
+cmake --build --preset windows-x64 --parallel
+ctest --preset windows-x64
+
+# Visual Studio 2026
+cmake --preset windows-x64-vs2026
+cmake --build --preset windows-x64-vs2026 --parallel
+ctest --preset windows-x64-vs2026
 ```
+
+The presets create `build_x64/` (Visual Studio 2022) or
+`build_x64_vs2026/` (Visual Studio 2026). `windows-x64-ci` enables
+warnings-as-errors and is used by GitHub Actions.
 
 CMake cache options:
 
 - `OBS_SOURCE_DIR` — path to the sparse OBS checkout (default
-  `build/obs-studio-src`)
+  `${sourceDir}/build/obs-studio-src`)
 - `OBS_DLL` — path to installed `obs.dll` (default
   `C:/Program Files/obs-studio/bin/64bit/obs.dll`)
 - `PLC_BUILD_OBS_PLUGIN=OFF` — build only the core library and tests
 - `PLC_BUILD_INSTALLER=OFF` — skip the EXE installer/uninstaller targets
+- `PLC_WARNINGS_AS_ERRORS=ON` — treat MSVC warnings as errors
 
 The build:
 
@@ -99,11 +118,11 @@ The build:
 2. generates an `obs.lib` import library from the installed `obs.dll` exports
    (the OBS installation ships no import library);
 3. decompresses `third_party/tinyasr/models/en-fa.tzf.gz` and
-   `silero_vad.onnx.gz` into `build/models` and stages the plugin layout under
-   `build/dist/`:
+   `silero_vad.onnx.gz` into the build directory's `models/` folder and stages
+   the plugin layout under `build_x64/dist/` (or `build_x64_vs2026/dist/`):
 
 ```text
-build/dist/
+build_x64/dist/
   PersianLiveCaption-Setup.exe
   obs-plugins/64bit/PersianLiveCaption.dll
   data/obs-plugins/PersianLiveCaption/LICENSE
@@ -118,13 +137,36 @@ build/dist/
 
 `PersianLiveCaption-Setup.exe` is a single-file native installer that embeds
 the plugin DLL, both models, locale files, manifest, license/notices, and the
-uninstaller executable.
+uninstaller executable. The same layout can be installed to an OBS folder with
+`cmake --install build_x64 --config Release --prefix <folder>`.
 
 ## Tests
 
 ```powershell
-ctest --test-dir build -C Release --output-on-failure
+ctest --preset windows-x64
 ```
+
+`tests/installer_smoke.ps1` runs the installer/uninstaller smoke test against a
+temporary OBS-like directory (files, hashes, registry entry, OBS-running
+protection, invalid folder handling, self-removal and preservation of user TXT
+files):
+
+```powershell
+./tests/installer_smoke.ps1 `
+  -SetupPath build_x64/dist/PersianLiveCaption-Setup.exe `
+  -DistDir build_x64/dist `
+  -ObsDir "$env:TEMP/plc-obs-smoke" `
+  -ObsExeSource "C:\Program Files\obs-studio\bin\64bit\obs64.exe"
+```
+
+## Continuous integration
+
+- `.github/workflows/ci.yml` builds and tests on Windows (Visual Studio 2022,
+  warnings-as-errors), prepares the OBS SDK headers and `obs.dll`, runs the
+  installer smoke test and uploads the staged layout.
+- `.github/workflows/release.yml` runs on `v*` tags, verifies that the tag
+  matches `buildspec.json`, generates `SHA256SUMS.txt` and creates a draft
+  GitHub release with `PersianLiveCaption-Setup.exe` and `SHA256SUMS.txt`.
 
 - `core_tests` covers token joining (ZWNJ, mixed Persian/English), punctuation
   removal, partial/committed transcript deltas, replacement handling, max-words
@@ -137,7 +179,9 @@ ctest --test-dir build -C Release --output-on-failure
 ## Install into OBS
 
 Close OBS Studio completely, then double-click
-`build\dist\PersianLiveCaption-Setup.exe`. No PowerShell is needed.
+`build_x64\dist\PersianLiveCaption-Setup.exe` (or
+`build_x64_vs2026\dist\PersianLiveCaption-Setup.exe` for the Visual Studio 2026
+preset). No PowerShell is needed.
 
 - The setup wizard runs in English or Persian (choose on the welcome page; the
   default follows the Windows display language). It detects OBS Studio

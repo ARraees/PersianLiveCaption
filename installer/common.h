@@ -37,9 +37,18 @@ inline constexpr const wchar_t* kUninstallerFileName = L"UNINSTALL_PersianLiveCa
 inline constexpr const wchar_t* kDisplayName = L"Persian Live Caption for OBS";
 inline constexpr const wchar_t* kProjectUrl =
     L"https://github.com/ARraees/PersianLiveCaption";
-inline constexpr unsigned kMinObsVersionMajor = 32;
-inline constexpr unsigned kMinObsVersionMinor = 1;
-inline constexpr unsigned kMinObsVersionPatch = 2;
+#ifndef PLC_MIN_OBS_VERSION_MAJOR
+#define PLC_MIN_OBS_VERSION_MAJOR 32
+#endif
+#ifndef PLC_MIN_OBS_VERSION_MINOR
+#define PLC_MIN_OBS_VERSION_MINOR 1
+#endif
+#ifndef PLC_MIN_OBS_VERSION_PATCH
+#define PLC_MIN_OBS_VERSION_PATCH 2
+#endif
+inline constexpr unsigned kMinObsVersionMajor = PLC_MIN_OBS_VERSION_MAJOR;
+inline constexpr unsigned kMinObsVersionMinor = PLC_MIN_OBS_VERSION_MINOR;
+inline constexpr unsigned kMinObsVersionPatch = PLC_MIN_OBS_VERSION_PATCH;
 
 struct FileVersion {
     unsigned major = 0;

@@ -1,0 +1,104 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "description": "Shared Windows x64 build settings",
+      "binaryDir": "${sourceDir}/build_x64",
+      "architecture": "x64",
+      "cacheVariables": {
+        "PLC_BUILD_OBS_PLUGIN": "ON",
+        "PLC_BUILD_INSTALLER": "ON"
+      }
+    },
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64 (Visual Studio 2022)",
+      "description": "Build for Windows x64 with the Visual Studio 17 2022 toolchain",
+      "inherits": ["windows-base"],
+      "generator": "Visual Studio 17 2022",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-x64-ci",
+      "displayName": "Windows x64 CI (Visual Studio 2022)",
+      "description": "CI build for Windows x64; treats compiler warnings as errors",
+      "inherits": ["windows-x64"],
+      "cacheVariables": {
+        "PLC_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "windows-x64-vs2026",
+      "displayName": "Windows x64 (Visual Studio 2026)",
+      "description": "Build for Windows x64 with the Visual Studio 18 2026 toolchain",
+      "inherits": ["windows-base"],
+      "binaryDir": "${sourceDir}/build_x64_vs2026",
+      "generator": "Visual Studio 18 2026",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "displayName": "Windows x64 (Visual Studio 2022)",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-x64-ci",
+      "configurePreset": "windows-x64-ci",
+      "displayName": "Windows x64 CI (Visual Studio 2022)",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-x64-vs2026",
+      "configurePreset": "windows-x64-vs2026",
+      "displayName": "Windows x64 (Visual Studio 2026)",
+      "configuration": "Release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "displayName": "Windows x64 (Visual Studio 2022)",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-x64-ci",
+      "configurePreset": "windows-x64-ci",
+      "displayName": "Windows x64 CI (Visual Studio 2022)",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-x64-vs2026",
+      "configurePreset": "windows-x64-vs2026",
+      "displayName": "Windows x64 (Visual Studio 2026)",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

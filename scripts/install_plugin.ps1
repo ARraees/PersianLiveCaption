@@ -1,6 +1,6 @@
 param(
     [string]$ObsRoot = "C:\Program Files\obs-studio",
-    [string]$DistDir = (Join-Path $PSScriptRoot "..\build\dist")
+    [string]$DistDir = (Join-Path $PSScriptRoot "..\build_x64\dist")
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,7 +17,7 @@ $notices = Join-Path $data "THIRD_PARTY_NOTICES.txt"
 
 foreach ($path in @($dll, $asr, $vad, $license, $notices)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw "Missing staged artifact: $path. Run 'cmake --build build --config Release' first."
+        throw "Missing staged artifact: $path. Run 'cmake --build --preset windows-x64' first."
     }
 }
 
