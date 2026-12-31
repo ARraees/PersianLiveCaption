@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x64
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Cache OBS SDK
+        id: obs-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ci
+          key: obs-sdk-32.1.2-v1
+
+      - name: Prepare OBS SDK
+        if: steps.obs-cache.outputs.cache-hit != 'true'
+        run: ./.github/scripts/setup-obs-sdk.ps1 -Destination .ci -ObsVersion 32.1.2
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            third_party/tinyasr/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('third_party/tinyasr/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Show toolchain versions
+        run: |
+          cmake --version
+          cargo --version
+          rustc --version
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -G "Visual Studio 17 2022" -A x64
+          -DOBS_SOURCE_DIR="${{ github.workspace }}/.ci/obs-studio-src"
+          -DOBS_DLL="${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs.dll"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Installer smoke test
+        run: >
+          ./tests/installer_smoke.ps1
+          -SetupPath build/dist/PersianLiveCaption-Setup.exe
+          -DistDir build/dist
+          -ObsDir "$env:RUNNER_TEMP/plc-obs-smoke"
+          -ObsExeSource "${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs64.exe"
+
+      - name: Upload staged artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersianLiveCaption-windows-x64
+          path: build/dist
+          if-no-files-found: error
