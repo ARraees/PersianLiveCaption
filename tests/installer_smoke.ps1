@@ -26,18 +26,34 @@ if (-not (Test-Path -LiteralPath $obsExeSource -PathType Leaf)) {
 }
 
 $uninstaller = Join-Path $obs "UNINSTALL_PersianLiveCaption.exe"
-$registryKey = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PersianLiveCaption"
+# The installer writes HKLM when elevated and HKCU otherwise.
+$registryKeys = @(
+    "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PersianLiveCaption",
+    "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PersianLiveCaption"
+)
+$registryKey = $null
 $stubDir = Join-Path ([System.IO.Path]::GetTempPath()) ("plc-obs-stub-" + [Guid]::NewGuid().ToString("N"))
 $stubProcess = $null
+
+function Find-UninstallRegistryKey {
+    foreach ($candidate in $registryKeys) {
+        if (Test-Path -LiteralPath $candidate) { return $candidate }
+    }
+    return $null
+}
+
+function Remove-UninstallRegistryKeys {
+    foreach ($candidate in $registryKeys) {
+        Remove-Item -LiteralPath $candidate -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 try {
     # Start from a clean OBS-like directory.
     if (Test-Path -LiteralPath $obs) {
         Remove-Item -LiteralPath $obs -Recurse -Force
     }
-    if (Test-Path -LiteralPath $registryKey) {
-        Remove-Item -LiteralPath $registryKey -Recurse -Force
-    }
+    Remove-UninstallRegistryKeys
     New-Item -ItemType Directory -Force -Path (Join-Path $obs "bin\64bit") | Out-Null
     Copy-Item -LiteralPath $obsExeSource -Destination (Join-Path $obs "bin\64bit\obs64.exe")
 
@@ -77,7 +93,8 @@ try {
     Assert ((Get-Item -LiteralPath $uninstaller).VersionInfo.FileVersion -eq $setupVersion) "uninstaller version"
     Assert ((Get-Item -LiteralPath $setup).VersionInfo.FileVersion -eq $setupVersion) "setup version"
 
-    Assert (Test-Path -LiteralPath $registryKey) "uninstall registry key missing"
+    $registryKey = Find-UninstallRegistryKey
+    Assert (-not [string]::IsNullOrEmpty($registryKey)) "uninstall registry key missing"
     $reg = Get-ItemProperty -LiteralPath $registryKey
     Assert ($reg.DisplayName -eq "Persian Live Caption for OBS") "DisplayName"
     Assert ($reg.DisplayVersion -eq $setupVersion) "DisplayVersion"
@@ -139,7 +156,7 @@ try {
         Assert (-not (Test-Path -LiteralPath (Join-Path $obs "data\obs-plugins\PersianLiveCaption\$name"))) "$name not removed"
     }
     Assert (-not (Test-Path -LiteralPath $uninstaller)) "uninstaller not self-removed"
-    Assert (-not (Test-Path -LiteralPath $registryKey)) "uninstall registry key not removed"
+    Assert (-not (Find-UninstallRegistryKey)) "uninstall registry key not removed"
     Assert (Test-Path -LiteralPath $userFileRoot -PathType Leaf) "root user TXT removed"
     Assert (Test-Path -LiteralPath $userFileData -PathType Leaf) "plugin data user TXT removed"
     Assert ((Get-Content -LiteralPath $userFileData -Raw -Encoding UTF8) -match "User subtitle data") `
@@ -158,7 +175,7 @@ try {
             Write-Warning "Cleanup uninstall failed: $($_.Exception.Message)"
         }
     }
-    Remove-Item -LiteralPath $registryKey -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-UninstallRegistryKeys
     Remove-Item -LiteralPath $obs -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $stubDir -Recurse -Force -ErrorAction SilentlyContinue
 }
