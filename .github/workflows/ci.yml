@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -18,78 +17,11 @@ jobs:
   windows-x64:
     name: Windows x64
     runs-on: windows-2022
-    defaults:
-      run:
-        shell: pwsh
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Read build specification
-        id: buildspec
-        run: |
-          $spec = Get-Content buildspec.json -Raw | ConvertFrom-Json
-          $obs = $spec.dependencies.'obs-studio'
-          "version=$($spec.version)" >> $env:GITHUB_OUTPUT
-          "obsVersion=$($obs.version)" >> $env:GITHUB_OUTPUT
-          "obsSha256=$($obs.sha256)" >> $env:GITHUB_OUTPUT
-
-      - name: Cache OBS SDK
-        id: obs-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ github.workspace }}/.ci
-          key: obs-sdk-${{ steps.buildspec.outputs.obsVersion }}-v1
-
-      - name: Prepare OBS SDK
-        if: steps.obs-cache.outputs.cache-hit != 'true'
-        run: >
-          ./.github/scripts/setup-obs-sdk.ps1
-          -Destination .ci
-          -ObsVersion "${{ steps.buildspec.outputs.obsVersion }}"
-          -ObsZipSha256 "${{ steps.buildspec.outputs.obsSha256 }}"
-
-      - name: Cache Rust build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            third_party/tinyasr/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('third_party/tinyasr/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
-
-      - name: Show toolchain versions
-        run: |
-          cmake --version
-          cargo --version
-          rustc --version
-
-      - name: Configure
-        run: >
-          cmake --preset windows-x64-ci
-          -DOBS_SOURCE_DIR="${{ github.workspace }}/.ci/obs-studio-src"
-          -DOBS_DLL="${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs.dll"
-
-      - name: Build
-        run: cmake --build --preset windows-x64-ci --parallel
-
-      - name: Test
-        run: ctest --preset windows-x64-ci
-
-      - name: Installer smoke test
-        run: >
-          ./tests/installer_smoke.ps1
-          -SetupPath build_x64/dist/PersianLiveCaption-Setup.exe
-          -DistDir build_x64/dist
-          -ObsDir "$env:RUNNER_TEMP/plc-obs-smoke"
-          -ObsExeSource "${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs64.exe"
-
-      - name: Upload staged artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: PersianLiveCaption-windows-x64
-          path: build_x64/dist
-          if-no-files-found: error
+      - name: Build, test and package
+        uses: ./.github/actions/build-windows

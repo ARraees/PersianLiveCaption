@@ -77,8 +77,33 @@ UNINSTALL_PersianLiveCaption.exe
 (در حالت elevated زیر `HKLM` و در غیر این صورت زیر `HKCU`). ارتقا، فایل‌های
 TXT کاربر را دست‌نخورده باقی می‌گذارد.
 
-> **SmartScreen:** فایل‌های EXE فعلاً امضای دیجیتال ندارند؛ بنابراین ویندوز
-> ممکن است در اولین اجرا هشدار SmartScreen نشان دهد.
+> **SmartScreen:** فایل‌های EXE در CI در صورت تنظیم secretهای امضا با Authenticode
+> امضا می‌شوند. نسخه‌های قدیمی‌تر یا بدون امضا ممکن است هنوز هشدار SmartScreen
+> نشان دهند؛ فایل را با `SHA256SUMS.txt` همان Release بررسی کنید.
+
+### بسته‌های ZIP پرتابل
+
+در هر Release دو فایل ZIP پرتابل برای استخراج دستی در پوشه ریشه OBS (پوشه‌ای که
+`bin\64bit\obs64.exe` در آن است) منتشر می‌شود؛ قبل از استخراج OBS را ببندید:
+
+- `PersianLiveCaption-<version>-windows-x64.zip` — چیدمان OBS 32:
+
+```text
+obs-plugins/64bit/PersianLiveCaption.dll
+data/obs-plugins/PersianLiveCaption/...
+```
+
+- `PersianLiveCaption-<version>-windows-x64-obs33.zip` — چیدمان جدید افزونه در OBS 33+:
+
+```text
+plugins/PersianLiveCaption/PersianLiveCaption.dll
+plugins/PersianLiveCaption/data/...
+```
+
+بسته‌های پرتابل رکورد Uninstall ویندوز نمی‌سازند و شامل
+`UNINSTALL_PersianLiveCaption.exe` نیستند؛ برای حذف نصب پرتابل، فایل‌ها و
+پوشه‌های `PersianLiveCaption` را حذف کنید. اگر حذف‌کننده خودکار و چیدمان قدیمی
+OBS 32.x را می‌خواهید، از Setup استفاده کنید.
 
 ## نصب سایلنت و استقرار
 
@@ -238,10 +263,11 @@ Properties غیرفعال هستند. برای توقف **Stop Recognition** ر�
 
 ### هشدار SmartScreen ویندوز برای نصب‌کننده
 
-فایل‌های EXE فعلاً امضای دیجیتال ندارند. قبل از اجرا، SHA-256 فایل
-`PersianLiveCaption-Setup.exe` را با `SHA256SUMS.txt` همان Release مقایسه کنید
-یا با workflowهای موجود در [معماری](ARCHITECTURE.md#build-from-source) از
-سورس بسازید.
+فایل‌های EXE در CI در صورت تنظیم secretهای امضا با Authenticode امضا می‌شوند و
+نسخه‌های قدیمی ممکن است بدون امضا باشند. قبل از اجرا، SHA-256 فایل
+`PersianLiveCaption-Setup.exe` را با `SHA256SUMS.txt` همان Release مقایسه کنید،
+امضای دیجیتال فایل را بررسی کنید، یا با workflowهای موجود در
+[معماری](ARCHITECTURE.md#build-from-source) از سورس بسازید.
 
 ### نصب‌کننده یا OBS می‌گوید OBS باز است
 
@@ -282,3 +308,9 @@ powershell -ExecutionPolicy Bypass -File scripts\install_plugin.ps1 -ObsRoot "D:
 
 اسکریپت به‌صورت پیش‌فرض از `build_x64\dist` می‌خواند؛ برای خروجی دیگر (مثلاً
 `build_x64_vs2026\dist`) از `-DistDir` استفاده کنید.
+
+برای ساخت محلی ZIPهای پرتابل Release:
+
+```powershell
+./scripts/package-release.ps1 -DistDir build_x64\dist -OutputDir build_x64\release-artifacts
+```

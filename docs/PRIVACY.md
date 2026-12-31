@@ -33,8 +33,9 @@ Persian Live Caption is designed to work entirely on the local machine.
   otherwise.
 - The uninstaller removes only the plugin's files and its uninstall registry
   entries. It does not remove your TXT files or OBS Studio itself.
-- Windows may show a SmartScreen warning because the current EXEs are not
-  code-signed.
+- Release EXEs are Authenticode-signed in CI when repository signing secrets
+  are configured; older releases may be unsigned and Windows may show a
+  SmartScreen warning.
 
 ## Build and release infrastructure
 

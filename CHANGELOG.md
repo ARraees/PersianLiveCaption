@@ -6,6 +6,14 @@ All notable changes to PersianLiveCaption are documented in this file.
 
 ### Added
 
+- Portable release archives: `PersianLiveCaption-<version>-windows-x64.zip`
+  for the OBS 32 layout and
+  `PersianLiveCaption-<version>-windows-x64-obs33.zip` for the OBS 33+
+  `plugins/` layout.
+- Release source archive (`PersianLiveCaption-<version>-source.tar.gz`) that
+  includes the TinyASR submodule sources.
+- Optional Authenticode code signing for the plugin DLL, uninstaller, and
+  setup EXE in CI using repository signing secrets.
 - Expanded English and Persian user guides, architecture/development guide,
   privacy document, contribution guide, support and security policies, issue
   templates, pull request template, and README screenshots/badges.

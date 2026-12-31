@@ -42,5 +42,10 @@ the issue is in their code. See [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.tx
 
 - The plugin is designed to run fully offline; no telemetry, accounts, or API
   keys are used at runtime.
-- Release installers are currently not code-signed. Verify downloaded files
-  against the `SHA256SUMS.txt` attached to the GitHub release.
+- Release executables are Authenticode-signed in CI when the repository signing
+  secrets are configured; older releases may be unsigned. Always verify the
+  digital signature (when present) and compare downloaded files against the
+  `SHA256SUMS.txt` attached to the GitHub release. Signing credentials are only
+  stored as encrypted GitHub Actions secrets (`WINDOWS_CERTIFICATE_BASE64`,
+  `WINDOWS_CERTIFICATE_PASSWORD`) and passed only to tag-driven release builds,
+  never stored in the repository or exposed to pull request builds.

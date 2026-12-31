@@ -34,6 +34,23 @@ and Persian interface files, manifest, license/notices, and
 folders, upgrade behavior, and manual removal are described in the
 [User Guide](docs/USER_GUIDE.md#install-and-upgrade).
 
+### Release assets
+
+| Asset | Purpose |
+| --- | --- |
+| `PersianLiveCaption-Setup.exe` | Interactive or silent installer with uninstaller (recommended) |
+| `PersianLiveCaption-<version>-windows-x64.zip` | Portable OBS 32 layout: `obs-plugins/64bit/` and `data/obs-plugins/` |
+| `PersianLiveCaption-<version>-windows-x64-obs33.zip` | Portable OBS 33+ layout: `plugins/PersianLiveCaption/` with `data/` |
+| `PersianLiveCaption-<version>-source.tar.gz` | Source tree including the TinyASR submodule |
+| `SHA256SUMS.txt` | SHA-256 checksums for every asset in the release |
+
+The portable ZIPs are extracted into the OBS Studio root folder (the folder
+containing `bin\64bit\obs64.exe`) while OBS is closed. Use the OBS 32 ZIP with
+OBS 32.x; the OBS 33 ZIP follows the newer `plugins/<Plugin>/` layout for
+future OBS releases. Release executables are Authenticode-signed in CI when the
+repository signing secrets are configured; otherwise verify downloads against
+`SHA256SUMS.txt`.
+
 ## Features
 
 - **Fully offline recognition** with TinyASR's `en-fa` model and Silero VAD;
@@ -56,7 +73,9 @@ folders, upgrade behavior, and manual removal are described in the
   Windows Settings > Apps registration.
 - **Reproducible build and release pipeline**: single version source
   (`buildspec.json`), CMake presets, GitHub Actions CI, installer smoke test,
-  and tag-driven draft GitHub releases with `SHA256SUMS.txt`.
+  portable ZIPs for OBS 32 and OBS 33+ layouts, optional Authenticode signing,
+  a source archive with the TinyASR submodule, and tag-driven draft GitHub
+  releases with `SHA256SUMS.txt`.
 
 ## Quick start in OBS
 
@@ -103,9 +122,10 @@ details, including which local files are touched.
   `data/obs-plugins/PersianLiveCaption/models`.
 - **The subtitle source was removed while running.** Recognition stops safely;
   choose or create another **Text (GDI+)** source and start again.
-- **Windows SmartScreen warns about the installer.** The installer and
-  uninstaller are not code-signed yet; verify the download against
-  `SHA256SUMS.txt` from the release.
+- **Windows SmartScreen warns about the installer.** Release EXEs are
+  Authenticode-signed when the repository signing secrets are configured, but
+  older releases may be unsigned. Verify the signature and compare the download
+  with `SHA256SUMS.txt` from the release.
 - **Mixed Persian/English text direction.** Text (GDI+) handles Persian RTL
   rendering; changing the paragraph base direction for mixed-script lines is a
   known limitation.
@@ -127,9 +147,16 @@ ctest --preset windows-x64
 ```
 
 The staged layout and installer are written to `build_x64/dist/` (Visual
-Studio 2022) or `build_x64_vs2026/dist/` (Visual Studio 2026). Full setup
-instructions, OBS SDK checkout steps, CMake options, test details, CI/release
-workflow, and `cmake --install` usage are in
+Studio 2022) or `build_x64_vs2026/dist/` (Visual Studio 2026). Create the
+portable release archives locally with:
+
+```powershell
+./scripts/package-release.ps1 -DistDir build_x64/dist
+```
+
+The archives and installer copy are written to `build_x64/release-artifacts/`.
+Full setup instructions, OBS SDK checkout steps, CMake options, test details,
+CI/release workflow, signing secrets, and `cmake --install` usage are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Project documentation

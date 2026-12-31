@@ -1,0 +1,150 @@
+name: Build Windows x64
+description: Build, test, optionally sign and package PersianLiveCaption for Windows x64
+
+inputs:
+  certificate-base64:
+    description: Base64-encoded PFX code-signing certificate. Leave empty for unsigned builds.
+    required: false
+    default: ""
+  certificate-password:
+    description: Password for the PFX code-signing certificate.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Read build specification
+      id: buildspec
+      shell: pwsh
+      run: |
+        $spec = Get-Content buildspec.json -Raw | ConvertFrom-Json
+        $obs = $spec.dependencies.'obs-studio'
+        "version=$($spec.version)" >> $env:GITHUB_OUTPUT
+        "obsVersion=$($obs.version)" >> $env:GITHUB_OUTPUT
+        "obsSha256=$($obs.sha256)" >> $env:GITHUB_OUTPUT
+
+    - name: Cache OBS SDK
+      id: obs-cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ github.workspace }}/.ci
+        key: obs-sdk-${{ steps.buildspec.outputs.obsVersion }}-v1
+
+    - name: Prepare OBS SDK
+      if: steps.obs-cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: >
+        ./.github/scripts/setup-obs-sdk.ps1
+        -Destination .ci
+        -ObsVersion "${{ steps.buildspec.outputs.obsVersion }}"
+        -ObsZipSha256 "${{ steps.buildspec.outputs.obsSha256 }}"
+
+    - name: Cache Rust build
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          third_party/tinyasr/target
+        key: cargo-${{ runner.os }}-${{ hashFiles('third_party/tinyasr/Cargo.lock') }}
+        restore-keys: cargo-${{ runner.os }}-
+
+    - name: Show toolchain versions
+      shell: pwsh
+      run: |
+        cmake --version
+        cargo --version
+        rustc --version
+
+    - name: Configure
+      shell: pwsh
+      run: >
+        cmake --preset windows-x64-ci
+        -DOBS_SOURCE_DIR="${{ github.workspace }}/.ci/obs-studio-src"
+        -DOBS_DLL="${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs.dll"
+
+    - name: Build
+      shell: pwsh
+      run: cmake --build --preset windows-x64-ci --parallel
+
+    - name: Detect code signing certificate
+      id: signing
+      shell: pwsh
+      env:
+        SIGNING_CERTIFICATE_BASE64: ${{ inputs.certificate-base64 }}
+      run: |
+        if ([string]::IsNullOrWhiteSpace($env:SIGNING_CERTIFICATE_BASE64)) {
+          "enabled=false" >> $env:GITHUB_OUTPUT
+          Write-Host "Code signing certificate is not configured; building unsigned artifacts."
+        } else {
+          "enabled=true" >> $env:GITHUB_OUTPUT
+        }
+
+    - name: Sign plugin, uninstaller and installer
+      if: steps.signing.outputs.enabled == 'true'
+      shell: pwsh
+      env:
+        WINDOWS_CERTIFICATE_BASE64: ${{ inputs.certificate-base64 }}
+        WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.certificate-password }}
+      run: |
+        ./.github/scripts/sign-windows.ps1 -Files @(
+          "build_x64/Release/PersianLiveCaption.dll",
+          "build_x64/Release/UNINSTALL_PersianLiveCaption.exe"
+        )
+        if ($LASTEXITCODE -ne 0) { throw "Signing plugin binaries failed." }
+        Copy-Item -LiteralPath "build_x64/Release/PersianLiveCaption.dll" `
+          -Destination "build_x64/dist/obs-plugins/64bit/PersianLiveCaption.dll" -Force
+        # Rebuild the setup EXE so its embedded payload contains the signed DLL
+        # and uninstaller, then sign the setup EXE itself.
+        (Get-Item -LiteralPath "build_x64/generated/installer/installer_resources_Release.rc").LastWriteTime = Get-Date
+        cmake --build --preset windows-x64-ci --target PersianLiveCaption-Setup
+        if ($LASTEXITCODE -ne 0) { throw "Rebuilding signed installer failed." }
+        ./.github/scripts/sign-windows.ps1 -Files "build_x64/Release/PersianLiveCaption-Setup.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Signing installer failed." }
+        Copy-Item -LiteralPath "build_x64/Release/PersianLiveCaption-Setup.exe" `
+          -Destination "build_x64/dist/PersianLiveCaption-Setup.exe" -Force
+
+    - name: Verify code signatures
+      if: steps.signing.outputs.enabled == 'true'
+      shell: pwsh
+      run: |
+        $targets = @(
+          "build_x64/dist/PersianLiveCaption-Setup.exe",
+          "build_x64/dist/obs-plugins/64bit/PersianLiveCaption.dll",
+          "build_x64/Release/UNINSTALL_PersianLiveCaption.exe"
+        )
+        foreach ($target in $targets) {
+          $signature = Get-AuthenticodeSignature -LiteralPath $target
+          if ($signature.Status -eq "NotSigned" -or -not $signature.SignerCertificate) {
+            throw "Missing Authenticode signature: $target"
+          }
+          Write-Host "$target -> $($signature.Status) ($($signature.SignerCertificate.Subject))"
+        }
+
+    - name: Test
+      shell: pwsh
+      run: ctest --preset windows-x64-ci
+
+    - name: Installer smoke test
+      shell: pwsh
+      run: >
+        ./tests/installer_smoke.ps1
+        -SetupPath build_x64/dist/PersianLiveCaption-Setup.exe
+        -DistDir build_x64/dist
+        -ObsDir "$env:RUNNER_TEMP/plc-obs-smoke"
+        -ObsExeSource "${{ github.workspace }}/.ci/obs-portable/bin/64bit/obs64.exe"
+
+    - name: Package portable archives
+      shell: pwsh
+      run: >
+        ./scripts/package-release.ps1
+        -DistDir build_x64/dist
+        -OutputDir build_x64/release-artifacts
+
+    - name: Upload release artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: PersianLiveCaption-windows-x64
+        path: build_x64/release-artifacts
+        if-no-files-found: error

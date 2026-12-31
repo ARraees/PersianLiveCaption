@@ -72,6 +72,17 @@ it uses a temporary directory and cleans up):
 `tinyasr_streaming_test` requires `tests/data/fa_sample.wav`, which is ignored
 by Git. If you have a local Persian WAV fixture, CTest runs it automatically.
 
+For packaging changes, also build the portable release archives locally:
+
+```powershell
+./scripts/package-release.ps1 -DistDir build_x64/dist -OutputDir build_x64/release-artifacts
+```
+
+Never commit signing certificates, PFX files, passwords, or tokens. Only the
+tag-driven release workflow passes code-signing credentials from encrypted
+repository secrets to the Windows build; continuous integration and pull
+requests always build unsigned artifacts.
+
 ## Versioning, documentation, and releases
 
 - `buildspec.json` is the single source of truth for version, metadata, and

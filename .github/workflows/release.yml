@@ -10,10 +10,21 @@ permissions:
 
 jobs:
   build:
-    name: Build
-    uses: ./.github/workflows/ci.yml
+    name: Build and sign
+    runs-on: windows-2022
     permissions:
       contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build, test, sign and package
+        uses: ./.github/actions/build-windows
+        with:
+          certificate-base64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          certificate-password: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
 
   release:
     name: Draft GitHub release
@@ -24,6 +35,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Download build artifacts
         uses: actions/download-artifact@v4
@@ -32,6 +45,7 @@ jobs:
           path: release
 
       - name: Verify tag matches build specification
+        id: version
         shell: bash
         run: |
           version=$(jq -r .version buildspec.json)
@@ -43,21 +57,46 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match buildspec.json version v$version" >&2
             exit 1
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Create source archive with TinyASR submodule
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          src="release-src/PersianLiveCaption-${VERSION}"
+          rm -rf release-src
+          mkdir -p "$src"
+          git archive HEAD | tar -x -C "$src"
+          rm -rf "$src/third_party/tinyasr"
+          mkdir -p "$src/third_party/tinyasr"
+          git -C third_party/tinyasr archive HEAD | tar -x -C "$src/third_party/tinyasr"
+          tar -czf "release/PersianLiveCaption-${VERSION}-source.tar.gz" \
+            -C release-src "PersianLiveCaption-${VERSION}"
+          rm -rf release-src
+          entries=$(tar -tzf "release/PersianLiveCaption-${VERSION}-source.tar.gz")
+          grep -q "third_party/tinyasr/include/tinyasr.h" <<< "$entries"
 
       - name: Generate checksums
         shell: bash
         run: |
           cd release
-          sha256sum PersianLiveCaption-Setup.exe > SHA256SUMS.txt
+          rm -f SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' \
+            | sort | xargs sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create draft release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             release/PersianLiveCaption-Setup.exe \
+            "release/PersianLiveCaption-${VERSION}-windows-x64.zip" \
+            "release/PersianLiveCaption-${VERSION}-windows-x64-obs33.zip" \
+            "release/PersianLiveCaption-${VERSION}-source.tar.gz" \
             release/SHA256SUMS.txt \
             --draft \
             --title "Persian Live Caption ${GITHUB_REF_NAME#v}" \

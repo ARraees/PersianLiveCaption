@@ -79,8 +79,34 @@ The installer also registers **Persian Live Caption for OBS** in Windows
 Settings > Apps (under `HKLM` when elevated, otherwise `HKCU`). Upgrades leave
 existing user TXT files untouched.
 
-> **SmartScreen:** the installer and uninstaller are currently not code-signed,
-> so Windows may show a SmartScreen warning the first time you run them.
+> **SmartScreen:** release EXEs are Authenticode-signed in CI when the
+> repository signing secrets are configured. Older or unsigned builds may still
+> trigger a SmartScreen warning; verify the file against `SHA256SUMS.txt`.
+
+### Portable ZIP packages
+
+Two portable ZIPs are published alongside the installer for manual extraction
+into the OBS Studio root folder (the folder containing `bin\64bit\obs64.exe`),
+with OBS closed:
+
+- `PersianLiveCaption-<version>-windows-x64.zip` — OBS 32 layout:
+
+```text
+obs-plugins/64bit/PersianLiveCaption.dll
+data/obs-plugins/PersianLiveCaption/...
+```
+
+- `PersianLiveCaption-<version>-windows-x64-obs33.zip` — OBS 33+ plugin layout:
+
+```text
+plugins/PersianLiveCaption/PersianLiveCaption.dll
+plugins/PersianLiveCaption/data/...
+```
+
+The portable ZIPs do not create a Windows uninstall entry and do not include
+`UNINSTALL_PersianLiveCaption.exe`; to remove a portable installation, delete
+the extracted `PersianLiveCaption` files/folders. Use the setup wizard if you
+want automatic uninstall support and the OBS 32.x legacy layout.
 
 ## Silent install and deployment
 
@@ -241,10 +267,11 @@ stops safely with a status error.
 
 ### Windows SmartScreen warns about the installer
 
-The EXEs are not code-signed yet. Compare the downloaded
+Release EXEs are Authenticode-signed in CI when the repository signing secrets
+are configured; older releases may be unsigned. Compare the downloaded
 `PersianLiveCaption-Setup.exe` with `SHA256SUMS.txt` from the release before
-running it, or build from source with the workflows in
-[BUILDING / Architecture](ARCHITECTURE.md#build-from-source).
+running it, and check the file's digital signature, or build from source with
+the workflows in [Architecture](ARCHITECTURE.md#build-from-source).
 
 ### OBS or the installer says OBS is running
 
@@ -285,3 +312,9 @@ powershell -ExecutionPolicy Bypass -File scripts\install_plugin.ps1 -ObsRoot "D:
 
 The script reads from `build_x64\dist` by default; pass `-DistDir` for a
 different build output folder (for example `build_x64_vs2026\dist`).
+
+To create the portable release ZIPs locally, run:
+
+```powershell
+./scripts/package-release.ps1 -DistDir build_x64\dist -OutputDir build_x64\release-artifacts
+```

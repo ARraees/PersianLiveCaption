@@ -47,10 +47,10 @@ OBS Text (GDI+) subtitle source + UTF-8 TXT file
 | `output/` | UTF-8 TXT writer for committed text |
 | `installer/` | Native Win32 setup wizard, branded uninstaller, install/registry helpers, bilingual strings, manifests/resources |
 | `tests/` | `core_tests`, `tinyasr_streaming_test`, `tinyasr_smoke`, and `installer_smoke.ps1` |
-| `scripts/` | Model decompression, OBS import library generation, icon generation, development installer |
+| `scripts/` | Model decompression, OBS import library generation, icon generation, development installer, release packaging (`package-release.ps1`) |
 | `data/` | OBS locale files (`en-US.ini`, `fa-IR.ini`), `manifest.json.in` |
 | `assets/` | Application icon (`app.ico`) |
-| `.github/` | GitHub Actions workflows and OBS SDK preparation script |
+| `.github/` | GitHub Actions workflows, shared Windows build action, OBS SDK preparation, and Authenticode signing script |
 | `third_party/tinyasr/` | TinyASR git submodule (GPL-3.0-or-later), including `en-fa` model and Silero VAD |
 | `buildspec.json` | Single source of truth for version, metadata, minimum OBS version, and OBS SDK dependency/hash |
 | `CMakePresets.json` | Visual Studio 2022/2026 configure, build, and test presets |
@@ -180,6 +180,21 @@ dist/
 same layout (including the setup EXE at the prefix root) using standard CMake
 install rules.
 
+### Packaging release artifacts
+
+`scripts/package-release.ps1` reads `buildspec.json`, validates the staged
+`dist` tree, and writes the release files to `<build-dir>/release-artifacts/`:
+
+- `PersianLiveCaption-<version>-windows-x64.zip` — OBS 32 portable layout with
+  `obs-plugins/64bit/` and `data/obs-plugins/PersianLiveCaption/`;
+- `PersianLiveCaption-<version>-windows-x64-obs33.zip` — OBS 33+ portable
+  layout with `plugins/PersianLiveCaption/PersianLiveCaption.dll` and
+  `plugins/PersianLiveCaption/data/...` (matching OBS 33's plugin loader);
+- `PersianLiveCaption-Setup.exe` — copy of the staged installer.
+
+The ZIPs contain no installer EXE, use forward-slash entry names, and are
+reproducible for identical inputs (fixed timestamps and sorted entries).
+
 Build metadata:
 
 - Project version and minimum OBS version are read from `buildspec.json`; CMake
@@ -221,27 +236,44 @@ preservation):
 
 ## CI and release automation
 
-- `.github/workflows/ci.yml` runs on pushes to `main`, pull requests, manual
-  dispatch, and as a reusable workflow. On `windows-2022` it reads
-  `buildspec.json`, prepares/caches the OBS 32.1.2 headers and release DLL via
-  `.github/scripts/setup-obs-sdk.ps1` (SHA-256 verified), caches Cargo and
-  TinyASR build output, configures with `windows-x64-ci`, builds, runs CTest,
-  runs the installer smoke test, and uploads `build_x64/dist`.
+- `.github/actions/build-windows/action.yml` is the shared Windows build
+  action. On `windows-2022` it reads `buildspec.json`, prepares/caches the
+  OBS 32.1.2 headers and release DLL via `.github/scripts/setup-obs-sdk.ps1`
+  (SHA-256 verified), caches Cargo and TinyASR build output, configures with
+  `windows-x64-ci`, builds, optionally signs binaries, runs CTest, runs the
+  installer smoke test, packages the portable ZIPs with
+  `scripts/package-release.ps1`, and uploads `build_x64/release-artifacts`.
+- `.github/workflows/ci.yml` runs on pushes to `main`, pull requests, and
+  manual dispatch. It calls the shared build action without signing
+  credentials, so CI and pull request artifacts are unsigned.
+- **Authenticode signing:** configure repository secrets
+  `WINDOWS_CERTIFICATE_BASE64` (base64-encoded PFX code-signing certificate) and
+  `WINDOWS_CERTIFICATE_PASSWORD`. `.github/workflows/release.yml` passes these
+  secrets to the shared build action only for tag builds. The action uses
+  `.github/scripts/sign-windows.ps1` to import the certificate temporarily,
+  sign the plugin DLL and uninstaller before rebuilding the setup EXE so the
+  embedded payload is signed, then sign the setup EXE and remove the
+  certificate. Without the secrets, tag builds produce unsigned artifacts.
 - `.github/workflows/release.yml` runs on tags matching `v*`, verifies the tag
-  equals `buildspec.json`'s version, reuses CI, generates `SHA256SUMS.txt`, and
-  creates a **draft** GitHub release with `PersianLiveCaption-Setup.exe` and
+  equals `buildspec.json`'s version, builds/signs/tests/packages on Windows,
+  creates `PersianLiveCaption-<version>-source.tar.gz` with the main repository
+  and TinyASR submodule sources, generates `SHA256SUMS.txt` for all assets, and
+  creates a **draft** GitHub release with:
+  `PersianLiveCaption-Setup.exe`, both portable ZIPs, the source archive, and
   `SHA256SUMS.txt`. Publish the draft manually after reviewing assets.
-- Current installer/uninstaller EXEs are not code-signed. Code signing can be
-  added to the release workflow later without changing the build layout.
+- The OBS 33+ ZIP follows OBS 33's `plugins/<Plugin>/` layout; the plugin binary
+  itself is still built against the OBS 32.1.2 API. Test it on OBS 33+
+  separately before claiming runtime support.
 
 ## Versioning and release checklist
 
 1. Update `version` in `buildspec.json` and add a `CHANGELOG.md` entry.
 2. Update documentation if behavior or requirements changed.
-3. Build and test with presets (including `PLC_WARNINGS_AS_ERRORS=ON`) and run
-   the installer smoke test.
+3. Build and test with presets (including `PLC_WARNINGS_AS_ERRORS=ON`), run the
+   installer smoke test, and run `scripts/package-release.ps1`.
 4. Commit, create tag `v<version>`, and push the tag.
-5. Review the draft GitHub release, verify `SHA256SUMS.txt`, then publish.
+5. Review the draft GitHub release, verify signatures and `SHA256SUMS.txt`, then
+   publish.
 
 ## Licensing
 
