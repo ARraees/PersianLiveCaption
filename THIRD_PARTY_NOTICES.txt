@@ -37,7 +37,7 @@ components:
             dynamically at runtime from the user's OBS Studio installation).
 
 Source code for Persian Live Caption is available at:
-https://github.com/ARraees/PersianLiveCaption
+https://github.com/ARraees/obs-PersianLiveCaption
 
 Source code for TinyASR is available at:
 https://github.com/dkaraush/tinyasr

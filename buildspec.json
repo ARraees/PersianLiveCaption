@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "author": "ARraees",
   "license": "GPL-3.0-or-later",
-  "repository": "https://github.com/ARraees/PersianLiveCaption",
+  "repository": "https://github.com/ARraees/obs-PersianLiveCaption",
   "obs": {
     "minimumVersion": "32.1.2",
     "api": {

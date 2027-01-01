@@ -36,7 +36,7 @@ inline constexpr const wchar_t* kUninstallSubKey =
 inline constexpr const wchar_t* kUninstallerFileName = L"UNINSTALL_PersianLiveCaption.exe";
 inline constexpr const wchar_t* kDisplayName = L"Persian Live Caption for OBS";
 inline constexpr const wchar_t* kProjectUrl =
-    L"https://github.com/ARraees/PersianLiveCaption";
+    L"https://github.com/ARraees/obs-PersianLiveCaption";
 #ifndef PLC_MIN_OBS_VERSION_MAJOR
 #define PLC_MIN_OBS_VERSION_MAJOR 32
 #endif

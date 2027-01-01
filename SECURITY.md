@@ -4,7 +4,7 @@
 
 Security fixes are provided for the latest released version of Persian Live
 Caption. Please make sure you are testing the latest
-[release](https://github.com/ARraees/PersianLiveCaption/releases/latest) before
+[release](https://github.com/ARraees/obs-PersianLiveCaption/releases/latest) before
 reporting.
 
 ## Reporting a vulnerability
@@ -13,7 +13,7 @@ Please **do not open a public issue** for security vulnerabilities.
 
 Report security issues privately using GitHub's private vulnerability reporting:
 
-<https://github.com/ARraees/PersianLiveCaption/security/advisories/new>
+<https://github.com/ARraees/obs-PersianLiveCaption/security/advisories/new>
 
 Include:
 

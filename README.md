@@ -1,7 +1,7 @@
 # Persian Live Caption
 
-[![CI](https://github.com/ARraees/PersianLiveCaption/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ARraees/PersianLiveCaption/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/ARraees/PersianLiveCaption)](https://github.com/ARraees/PersianLiveCaption/releases/latest)
+[![CI](https://github.com/ARraees/obs-PersianLiveCaption/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ARraees/obs-PersianLiveCaption/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/ARraees/obs-PersianLiveCaption)](https://github.com/ARraees/obs-PersianLiveCaption/releases/latest)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)
 
@@ -16,8 +16,8 @@ with live subtitles, and writes committed UTF-8 text to a TXT file.
 ## Download and install
 
 1. Download
-   [`PersianLiveCaption-Setup.exe`](https://github.com/ARraees/PersianLiveCaption/releases/latest/download/PersianLiveCaption-Setup.exe)
-   from the [latest release](https://github.com/ARraees/PersianLiveCaption/releases/latest).
+   [`PersianLiveCaption-Setup.exe`](https://github.com/ARraees/obs-PersianLiveCaption/releases/latest/download/PersianLiveCaption-Setup.exe)
+   from the [latest release](https://github.com/ARraees/obs-PersianLiveCaption/releases/latest).
 2. Close OBS Studio completely.
 3. Run the setup wizard. It is available in English and Persian, detects OBS
    Studio automatically, validates that OBS is **32.1.2 or newer**, and can
